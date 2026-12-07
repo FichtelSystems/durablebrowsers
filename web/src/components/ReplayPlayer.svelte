@@ -311,7 +311,7 @@
       </div>
 
       <div class="side" bind:this={listEl}>
-        <List box height="calc(100vh - 220px)" label="Steps">
+        <List box height="calc(100vh - 260px)" label="Steps">
           {#each steps as s, i (s.n)}
             <button class="row" class:on={i === index} class:failed={s.failed} aria-current={i === index ? 'step' : undefined} onclick={() => jump(i)}>
               <span class="n mono muted">{s.n}</span>

@@ -82,6 +82,7 @@ func TestArgsSummaryShowsOnlyWhatIsListed(t *testing.T) {
 		`{"url":"https://dw:tok@shop.test:8443/a?t=tok#tok"}`:                          "url=https://shop.test:8443",
 		`{"url":"shop.test/a?t=tok"}`:                                                  "url=https://shop.test",
 		`{"url":"localhost:3000/x"}`:                                                   "url=http://localhost:3000",
+		`{"url":"192.168.1.5:8080/x"}`:                                                 "url=http://192.168.1.5:8080",
 		`{"url":"dw:hunter2@shop.test"}`:                                               "url=https://shop.test",
 		`{"url":"https://dw:pa/ss@shop.test/"}`:                                        "url=?",
 		`{"url":"https://dw:pa?ss@x.test"}`:                                            "url=?",

@@ -187,8 +187,22 @@ func (b *bridge) run(ctx context.Context, t mcp.Transport) error {
 		if err != nil {
 			return err
 		}
+		if tool.Name == renderTool {
+			tool = withDir(tool)
+		}
 		srv.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return upstream.CallTool(ctx, &mcp.CallToolParams{Name: req.Params.Name, Arguments: req.Params.Arguments})
+			args, note := req.Params.Arguments, ""
+			if req.Params.Name == renderTool {
+				var err error
+				if args, note, err = expandDir(args, b.dir); err != nil {
+					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+				}
+			}
+			res, err := upstream.CallTool(ctx, &mcp.CallToolParams{Name: req.Params.Name, Arguments: args})
+			if err == nil && res != nil && note != "" {
+				res.Content = append(res.Content, &mcp.TextContent{Text: note})
+			}
+			return res, err
 		})
 	}
 	return srv.Run(ctx, t)

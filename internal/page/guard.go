@@ -36,7 +36,7 @@ type Pattern struct {
 // Intercept replaces the patterns of the browser's guard (Guard has set it up and answers for them). The patterns that Rule.Patterns gave must be among them: the list is the whole.
 func Intercept(ctx context.Context, conn *cdp.Conn, patterns []Pattern) error {
 	root := conn.Browser()
-	patterns = append(slices.Clone(patterns), blankPattern)
+	patterns = append(slices.Clone(patterns), blankPattern, renderPattern)
 	list := make([]map[string]any, 0, len(patterns))
 	for _, p := range patterns {
 		m := map[string]any{"urlPattern": p.URL}
@@ -61,7 +61,8 @@ func Guard(ctx context.Context, conn *cdp.Conn, rule Rule) error {
 			FrameID   string `json:"frameId"`
 			Type      string `json:"resourceType"`
 			Request   struct {
-				URL string `json:"url"`
+				URL    string `json:"url"`
+				Method string `json:"method"`
 			} `json:"request"`
 		}
 		if json.Unmarshal(e.Params, &ev) != nil || ev.RequestID == "" {
@@ -71,6 +72,11 @@ func Guard(ctx context.Context, conn *cdp.Conn, rule Rule) error {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), guardWait)
 			defer cancel()
+			// A render's origin is answered here and never asks the address rules: only its own session's tabs get its files.
+			if r, ok := renderOf(ev.Request.URL); ok {
+				serveRender(ctx, root, r, ev.RequestID, ev.FrameID, ev.Request.Method, ev.Request.URL)
+				return
+			}
 			// A rule that is slower than guardWait (a store that does not answer) fails the request: it is never left paused, which would hang the page, and never let through unasked.
 			answered := make(chan string, 1)
 			go func() {

@@ -37,6 +37,12 @@ func (s *seen) add(h http.Header) {
 
 func memDaemon(t *testing.T, rec *seen) (c common, key string) {
 	t.Helper()
+	return memDaemonWith(t, rec, "")
+}
+
+// memDaemonWith is memDaemon with a key of a tool set.
+func memDaemonWith(t *testing.T, rec *seen, set string) (c common, key string) {
+	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "durablebrowsers.db"))
 	if err != nil {
@@ -69,7 +75,7 @@ func memDaemon(t *testing.T, rec *seen) (c common, key string) {
 	t.Cleanup(func() { h.Shutdown(); hs.Close(); st.Close() })
 	reg.Self = []string{strings.TrimPrefix(hs.URL, "http://")}
 
-	_, secret, err := keys.Mint(st, ws.ID, "bridge", "")
+	_, secret, err := keys.Mint(st, ws.ID, "bridge", set)
 	if err != nil {
 		t.Fatal(err)
 	}

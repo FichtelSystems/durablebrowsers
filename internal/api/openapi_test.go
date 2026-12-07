@@ -193,7 +193,7 @@ func (w world) path(pattern string) string {
 	if strings.Contains(pattern, "/replay/pictures/") {
 		name = w.picture
 	}
-	return strings.NewReplacer("{id}", id, "{ws}", w.ws, "{site}", "example.com", "{name}", name, "{view}", w.view, "{pack}", "wikipedia").Replace(pattern)
+	return strings.NewReplacer("{target}", "wsl%3AUbuntu", "{id}", id, "{ws}", w.ws, "{site}", "example.com", "{name}", name, "{view}", w.view, "{pack}", "wikipedia").Replace(pattern)
 }
 
 func (w world) body(method, pattern string) any {
@@ -212,6 +212,8 @@ func (w world) body(method, pattern string) any {
 		return map[string]any{"name": fmt.Sprint("made", worlds.Add(1))}
 	case "PATCH /api/v1/workspaces/{ws}":
 		return map[string]any{"name": fmt.Sprint("renamed", worlds.Add(1))}
+	case "POST /api/v1/connect/{target}", "POST /api/v1/connect/{target}/key":
+		return map[string]any{"workspace": w.ws}
 	case "POST /api/v1/workspaces/{ws}/keys", "POST /api/v1/app-keys":
 		return map[string]any{"name": "made"}
 	case "PATCH /api/v1/app-keys/{id}":

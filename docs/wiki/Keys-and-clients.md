@@ -30,20 +30,42 @@ durablebrowsers key create --name NAME [--workspace default] [--client LABEL]
 - `--cdp` lets the key open the CDP door of its sessions, so that Playwright or Puppeteer drives one
   (see below). Off by default; a view key never has it.
 
+## Showing files without a server (browser_render)
+
+An agent that wrote a page (HTML, its CSS, a picture) can see it with `browser_render` instead of
+starting a development server: it gives the files, and gets back a picture of the page, its title, the
+first console errors and the requests that failed (a file it did not give, a host the address rules
+refuse). The files are shown in a new tab of its session and served by the browser from memory, at an
+address of their own (`https://r-….render.invalid/`) that only that session's tabs can open and that
+goes nowhere on the network. The tab closes after the picture, unless the agent asks to `keep` it;
+the files are forgotten when the tab closes or the session ends or sleeps. At most 200 files and
+10 MB a call.
+
+- It is in the `full` set, not `core`: give the key `--tools full`, or a list of tool names that
+  includes `browser_render` (a list names every tool the key has).
+- Through `durablebrowsers mcp` the agent may give `dir`, a folder on its own machine, instead of the
+  files: the bridge reads it (dot files and folders and `node_modules` are left out, and the answer
+  says which) and sends its files. The daemon itself never reads a folder for it.
+
 ## From WSL
 
-A Claude Code in WSL uses the Windows binary's own bridge: WSL starts Windows programs, and the
-bridge reaches the daemon on Windows' loopback as for a Windows client (it starts the daemon when
-none runs). Put the key in a file in WSL (`chmod 600`; a file that `key create --key-file` wrote on
-Windows is not the one WSL reads: WSL needs its own copy), then, in WSL:
+Set up a Claude Code in WSL with `durablebrowsers connect claude --wsl <Distro>` (in a Windows
+terminal) or the app's Connect view: see [Connect Claude Code](Connect.md). It uses the Windows
+binary's own bridge: WSL starts Windows programs, and the bridge reaches the daemon on Windows'
+loopback as for a Windows client (it starts the daemon when none runs), so the distro's networking,
+NAT or mirrored, does not matter. The key file stays on Windows, in `<data folder>\clients`.
+
+By hand, `durablebrowsers connect line --wsl <Distro>` makes the key and its file and prints the line
+to run in the distro:
 
 ```
-claude mcp add --scope user durablebrowsers --env DURABLEBROWSERS_KEY_FILE=$HOME/.durablebrowsers.key --env WSLENV=DURABLEBROWSERS_KEY_FILE/p -- /mnt/c/Users/<you>/AppData/Local/Programs/durablebrowsers/durablebrowsers.exe mcp --client claude-code
+claude mcp add --scope user durablebrowsers --env 'DURABLEBROWSERS_KEY_FILE=C:\Users\<you>\.durablebrowsers\clients\claude-code-wsl-ubuntu.key' --env WSLENV=DURABLEBROWSERS_KEY_FILE -- /mnt/c/Users/<you>/AppData/Local/Programs/durablebrowsers/durablebrowsers.exe mcp --client claude-code-wsl-ubuntu
 ```
 
-`WSLENV=…/p` hands the key file's path to the Windows program as a Windows path
-(`\\wsl.localhost\…`); the key itself never goes on a command line. The project of the browser is
-the WSL folder Claude Code runs in, and its origin remote is read by the distro's own git.
+`WSLENV` without a flag hands the key file's Windows path to the Windows program as it is; the key
+itself never goes on a command line. A distro with interop off cannot start the bridge: add
+`[interop]` and `enabled=true` to its `/etc/wsl.conf`, then `wsl --shutdown`. The project of the
+browser is the WSL folder Claude Code runs in, and its origin remote is read by the distro's own git.
 
 ## From a Linux host over SSH
 
@@ -118,7 +140,7 @@ durablebrowsers key revoke ID
 
 `key ls` never shows a secret. `rotate` prints a new secret once and says how long the old one keeps
 working (the grace: 1 hour by default, 0s to 7 days); paste the new one into the client before then.
-`revoke` stops a key at once ("ID revoked"). The page's Keys view does the same.
+`revoke` stops a key at once ("ID revoked"). The page's Keys tab (under Workspaces) does the same.
 A key's role never changes: make a new key.
 
 ## Keys for an app

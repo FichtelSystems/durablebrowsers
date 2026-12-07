@@ -37,7 +37,7 @@ saved 14 days after its last step (`Replays nobody saved are deleted after`, see
 
 ## Watching a replay (built)
 
-The page's **Replays** view (in the rail, and in the palette as "Replays") lists the workspace's
+The page's **Replays** (a tab of **Panes** in the rail, and in the palette as "Replays") lists the workspace's
 replays, the newest first. A session's pane has a **Replay** button that opens that session's
 replay (the palette has "Replay of …" for the focused session). Click one to play it:
 
@@ -76,7 +76,7 @@ limits cannot be exported, and one is exported only while no other file is being
 
 A workflow is steps an agent worked out once on a site, saved so they need not be worked out
 again: a sign-in, a search, a report. It belongs to a site (the host it starts on) and may belong
-to a project. The page's **Workflows** view lists them by site.
+to a project. The page's **Workflows** (a tab of **Workflows & Sites** in the rail) lists them by site.
 
 **Saving one from a replay.** In Workflows, choose **New from a replay**, pick the session and
 **Read its replay**, then tick the steps to keep. A replay keeps nothing that was typed, so a step
@@ -169,7 +169,7 @@ its action and the workflow's name, never the values of a run.
 
 ## Sites (built)
 
-The page's **Sites** lists every website something was saved for or a site pack is shipped for, by
+The page's **Sites** (a tab of **Workflows & Sites**) lists every website something was saved for or a site pack is shipped for, by
 host (`git.example`, `127.0.0.1:8080`): its workflows, its site packs (below), its saved replays
 (each plays in **Replays**), its notes for agents and the profile to use there. Open one to change them. Deleting a workspace deletes its
 notes and the profiles chosen for its sites.
@@ -230,7 +230,7 @@ durablebrowsers mends the pack, the workspace's own one is the repair.
 ## Projects (built)
 
 A project is the folder a client works in; it is made the first time a client names it (the stdio
-bridge sends its folder on its own). The page's **Projects** lists them with how many sessions are
+bridge sends its folder on its own). The page's **Projects** (a tab of **Panes**) lists them with how many sessions are
 open; open one to see its sessions (closed ones last, while they are kept), its own workflows, the
 notes for its agents and the saved replays of its sessions. **Activity** at the top shows its calls.
 

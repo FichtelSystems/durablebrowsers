@@ -9,15 +9,16 @@ it goes wrong. Every page describes what the program does today; what is only pl
 "not built yet" or "after 1.0".
 
 1. [Install](Install.md): put it on your machine, per user, no administrator rights.
-2. [First start](First-start.md): the first key, the client's line, the check, the window.
-3. [Profiles and logins](Profiles-and-logins.md): how a browser keeps its logins, and the logins of your own page.
-4. [Keys and clients](Keys-and-clients.md): one key and one label per client; roles, tool sets, ends, rotation.
-5. [Limits and retention](Limits-and-retention.md): how many browsers at once, and what the janitor deletes and when.
-6. [Approval rules](Approval-rules.md): calls that wait under "Needs you" until you approve them.
-7. [Replays and workflows](Replays-and-workflows.md): every session records its steps with pictures; played, kept, exported and imported in the page; workflows saved from them and edited in the page; sites with notes for agents and the profile to use there; projects with their sessions; running a workflow comes after 1.0.
-8. [Update](Update.md): the installed program replaced by a newer one, with a way back.
-9. [Privacy](Privacy.md): what stays on your machine and what is sent nowhere.
-10. [Troubleshooting](Troubleshooting.md): what `doctor` checks and what each message means.
+2. [First start](First-start.md): the daemon, Claude Code set up, the check, the window.
+3. [Connect Claude Code](Connect.md): one command or button sets Claude Code up on Windows and in each WSL distro.
+4. [Profiles and logins](Profiles-and-logins.md): how a browser keeps its logins, and the logins of your own page.
+5. [Keys and clients](Keys-and-clients.md): one key and one label per client; roles, tool sets, ends, rotation.
+6. [Limits and retention](Limits-and-retention.md): how many browsers at once, and what the janitor deletes and when.
+7. [Approval rules](Approval-rules.md): calls that wait under "Needs you" until you approve them.
+8. [Replays and workflows](Replays-and-workflows.md): every session records its steps with pictures; played, kept, exported and imported in the page; workflows saved from them and edited in the page; sites with notes for agents and the profile to use there; projects with their sessions; running a workflow comes after 1.0.
+9. [Update](Update.md): the installed program replaced by a newer one, with a way back.
+10. [Privacy](Privacy.md): what stays on your machine and what is sent nowhere.
+11. [Troubleshooting](Troubleshooting.md): what `doctor` checks and what each message means.
 
 The commands, in one place: run `durablebrowsers help`. Every command but `serve` takes
 `--data DIR` (default `~/.durablebrowsers`, which says which daemon you mean) and the owner's

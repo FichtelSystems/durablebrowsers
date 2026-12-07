@@ -440,7 +440,7 @@ ended more than 30 days ago is deleted when the next login is made.
 | PUT | `/api/v1/workspaces/{ws}/secrets/{name}` | `{"sites": ["example.com"], "value": "…", "code": "BASE32…", "kind": "text"}`, each optional; `""` takes a value or a code away | `201` (made) or `200` (changed) `{"secret": Secret, "created": bool}`; owner only. A new secret needs `sites` and a value or a code; a wrong field is `400` `bad_field` in words that never repeat it; a 201st secret `409` `limit`. See "Secrets" |
 | DELETE | `/api/v1/workspaces/{ws}/secrets/{name}` | | `204`; owner only; `404` for none |
 | GET | `/api/v1/tools` | | `{"tools": [Tool]}`: the caller's tools, a key's set or every one for the owner |
-| POST | `/api/v1/sessions/{id}/tools/{name}` | the tool's arguments, at most 1 MiB, and for `browser_upload` 28 MB (the bytes of its files); a larger body is `413` `too_large` | `ToolResult`; a tool that is not in the key's set is `403` `not_in_tool_set`, one that does not exist `404`; any tool of a view key `403` `view_role`. The answer has a `Server-Timing` header, `daemon;dur=3.20, browser;dur=41.50` in milliseconds: the daemon's own share of the call and the time it waited for the browser (`durablebrowsers bench` reads it) |
+| POST | `/api/v1/sessions/{id}/tools/{name}` | the tool's arguments, at most 1 MiB, and for `browser_upload` and `browser_render` 28 MB (the bytes of their files); a larger body is `413` `too_large` | `ToolResult`; a tool that is not in the key's set is `403` `not_in_tool_set`, one that does not exist `404`; any tool of a view key `403` `view_role`. The answer has a `Server-Timing` header, `daemon;dur=3.20, browser;dur=41.50` in milliseconds: the daemon's own share of the call and the time it waited for the browser (`durablebrowsers bench` reads it) |
 | GET | `/api/v1/sessions/{id}/live?width=640&ticket=…` | WebSocket | binary messages, each one whole JPEG picture of the session's page. `?view=dbv_…` instead opens it with a view token of this session (see "View links") |
 | GET | `/api/v1/sessions/{id}/cdp` | WebSocket, the key as a bearer header | the DevTools Protocol, scoped to this session (see "The CDP door"). A key without `cdp` is `403` `no_cdp`, a view key `403` `view_role`, a session the caller may not work on `404`, a closed one `410` `closed`, one whose door is open already `409` `busy`, one that was given a secret `409` `secret_filled`, a request that is no WebSocket upgrade `426` `upgrade_required` |
 | POST | `/api/v1/sessions/{id}/views` | `{"for": "30m"}`, optional | `201` `{"view": View, "token": "dbv_…", "embed": "/embed/s_…?t=dbv_…"}`, `Cache-Control: no-store`; the token is never shown again. Whoever may work on the session: the owner, a key of its workspace, the app that manages it. `for` is from `1m` to `24h`, `1h` without it (else `400` `bad_field`, `"field": "for"`). A closed session is `410` `closed` |
@@ -1868,7 +1868,7 @@ structure only, never a page's text: what the log keeps (see `Event.args` and `E
 | `type` | `kind` | When | Fields that say more |
 |---|---|---|---|
 | `session.opened` | `lifecycle` | a session was opened (`text` "opened by k_… worker-1") | `sessionId`, `actor`, `client`, `keyId`, `project`, `agent` |
-| `session.state` | `lifecycle` | a session went to another state: started, live, woke, hibernated, closed, failed, or a start failed | `state` (`starting`, `live`, `hibernated`, `closed`, `failed`: the state the host wrote with the line; `""` only for a line written before this version), `text` ("hibernated: idle", "woke after 2m0s", "woke in a new browser", "recycled: …", "could not start a browser: …", and, with the state it is in, a light profile's "its light profile was not saved: …", "its light profile was saved without the …" and "storage not put back for …") |
+| `session.state` | `lifecycle` | a session went to another state: started, live, woke, hibernated, closed, failed, or a start failed | `state` (`starting`, `live`, `hibernated`, `closed`, `failed`: the state the host wrote with the line; `""` only for a line written before this version), `text` ("hibernated: idle", "woke after 2m0s asleep", "woke in a new browser", "recycled: …", "could not start a browser: …", and, with the state it is in, a light profile's "its light profile was not saved: …", "its light profile was saved without the …" and "storage not put back for …") |
 | `session.taken` | `lifecycle` | another client took a session over | `text` ("taken over by k_… b from k_… a"), the new holder in `actor`, `client`, `keyId` |
 | `action.done` | `call` | a tool call ended, also one that failed | `tool`, `args`, `text` (the origin, or the reason it failed), `failed`, `millis`, `size`, who called |
 | `request.stopped` | `stopped` | the address rules stopped a request of a session's page (at most one line a half minute for a host and a reason) | `sessionId`, `failed` true, `text` (the reason of the rules, the host and port in parentheses: never a path, a query or a login; "?" for an address with no host) |
@@ -2062,4 +2062,69 @@ Secret {
 - `durablebrowsers secret set NAME --site … [--text|--password] [--code] [--clear]` reads the
   value or the seed from the standard input, or asks without echo on a terminal (refused in
   mintty, which would show it: pipe it from a file there); `secret ls`, `secret rm NAME`.
+
+## Connect
+
+The owner sets up Claude Code to reach this daemon: on Windows (or, for a daemon on Linux, this
+machine) and in each WSL distro. Every route is owner only. A target id is `windows`, `local` or
+`wsl:<Distro>`, path-escaped in a URL (`wsl%3AUbuntu`); a distro is only one `wsl.exe -l -q` lists,
+and its name reaches `wsl.exe` only as the argument of `-d`. Anything else is `404`.
+
+```ts
+ConnectTarget {
+  id: string                        // "windows" | "local" | "wsl:Ubuntu"
+  kind: "windows" | "wsl" | "local"
+  name: string                      // "Windows", "WSL · Ubuntu", "This machine"
+  distro?: string                   // wsl only
+  defaultDistro?: boolean           // wsl only: the distro `wsl` starts by default
+  running?: boolean                 // wsl only: the distro runs now; probing a stopped one starts it
+  probed: boolean                   // false: claude, wsl and setup are not known yet (POST .../probe)
+  claude: { found: boolean; path: string; version: string } | null   // null when not probed
+  wsl?: { networking: string; interop: boolean } | null              // "nat" | "mirrored" | "virtioproxy" | "none" | ""
+  setup: ConnectSetup | null        // null when not probed
+  problem: string                   // "" or why the automatic setup cannot run here, with what to do; also when
+                                    // Claude Code's config there could not be read, or another distro shares the label
+  label: string                     // the client label a setup gives: "claude-code" | "claude-code-wsl-ubuntu"
+}
+
+ConnectSetup {
+  state: "none" | "ours" | "other"  // ours: the line's DURABLEBROWSERS_KEY_FILE is this daemon's key file for the target
+  keyId: string                     // "" unless ours and the key file holds a key
+  keyName: string                   // "" when unknown
+  workspace: string                 // the key's workspace id, ""
+  keyAlive: boolean                 // the key exists, is not revoked and has not ended
+  keyFile: string                   // "" unless ours
+  skill: boolean                    // the skill durablebrowsers that this daemon wrote is there
+  command: string                   // the line as one display string; any variable but the key file's and WSLENV shows ***
+}
+
+ConnectStep { name: string; ok: boolean; detail: string }
+// name: "key", "key file", "remove" (an earlier line), "claude", "skill", "check", "old key"
+
+ConnectCheck { ok: boolean; tools: number; ms: number; detail: string }
+```
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `/api/v1/connect` | | `{"targets": [ConnectTarget]}`: the machine and every distro, the machine and the running distros probed in parallel, each within 10 s. A stopped distro has `probed: false`; listing starts none |
+| POST | `/api/v1/connect/{target}/probe` | | `ConnectTarget`, probed (a stopped distro is started) |
+| POST | `/api/v1/connect/{target}` | `{"workspace": "default", "tools": ToolSet, "skill": true, "replace": false}`, `tools` (core), `skill` (true) and `replace` (false) optional; `workspace` an id or a name | `{"ok": boolean, "steps": [ConnectStep], "target": ConnectTarget, "check": ConnectCheck \| null}`. `200` also when `ok` is false. A target with a `problem` answers that as its one step (`claude`) and makes no key. So does a target whose earlier line a failed setup could not put back (not a program, or a variable but the key file's and `WSLENV`), as the step `remove`, unless `replace` is true: ask the owner first. Otherwise: a key named "Claude Code on Windows" / "Claude Code in WSL (Ubuntu)" / "Claude Code on this machine" in that workspace; its secret into `<data>/clients/<label>.key` (for the user alone); `claude mcp remove --scope user durablebrowsers` when a line is there (its failure ignored); `claude mcp add --scope user durablebrowsers …` (see "The line"); the skill when asked (a skill of that name that is not ours stays); the check. A step that fails stops the rest and undoes the others: the key revoked, the key file put back, the earlier line put back when it holds no variable but the key file's and `WSLENV` (it would go on a command line). After a setup that worked, the key the file held before ends in 24 h, never later than its own end (step "old key"): a running Claude Code's bridge read it at its start and keeps working until it restarts. `400` for a bad body or a workspace that does not exist, `409` while another setup or removal of the target runs |
+| POST | `/api/v1/connect/{target}/check` | | `ConnectCheck`: the line Claude Code has there (its command, arguments and variables, whoever wrote it) run as Claude Code would, MCP `initialize` and `tools/list` within 30 s. It opens no browser. A line that is not a program (`http`) is not checked, nor one with a variable whose name is not `[A-Za-z_][A-Za-z0-9_]*`. In a distro it is `wsl.exe -d D --cd ~ --exec env WSLENV=<the line's WSLENV, or empty> CMD ARGS`: no value of the line is on that command line; wsl.exe gets them in its own environment, named in its WSLENV without a flag (after the daemon's own entries), and the line's WSLENV (only `[A-Za-z0-9_/:]`) decides what goes on to the Windows bridge |
+| POST | `/api/v1/connect/{target}/key` | `{"workspace": "default", "tools": ToolSet}` | `{"keyId", "keyFile", "line", "steps": [ConnectStep]}`: the by-hand flow. The key and its key file as above; nothing runs in the target. `line` is the one command to run there, quoted for its shell, without a secret. The key the file held before ends in 24 h, as after a setup. A distro whose label another listed distro shares (`Ubuntu.1`, `Ubuntu-1`) gets no key: its one step `key file` says which. `409` while a setup runs |
+| DELETE | `/api/v1/connect/{target}` | | `{"ok", "steps": [ConnectStep], "target": ConnectTarget}`: `claude mcp remove --scope user durablebrowsers` only when the line is ours, our skill removed, the key file deleted and the key it held revoked at once. When Claude Code's config could not be read or parsed (or the distro did not answer), or `claude mcp remove` failed, the one step `claude` fails and the key file and its key stay. `409` while a setup runs |
+
+### The line
+
+- Windows: `claude mcp add --scope user durablebrowsers --env DURABLEBROWSERS_KEY_FILE=<data>\clients\claude-code.key -- <daemon exe> mcp --client claude-code`
+- WSL: `claude mcp add --scope user durablebrowsers --env DURABLEBROWSERS_KEY_FILE=<data>\clients\claude-code-wsl-ubuntu.key --env WSLENV=DURABLEBROWSERS_KEY_FILE -- /mnt/c/…/durablebrowsers.exe mcp --client claude-code-wsl-ubuntu`, the exe's path as `wslpath -u` gives it. The bridge is the Windows exe through interop, so the distro's networking does not matter; the key file stays on Windows, and `WSLENV` without a flag passes its Windows path as it is.
+- Local (a daemon on Linux): `… --env DURABLEBROWSERS_KEY_FILE=<data>/clients/claude-code.key -- <exe> mcp --client claude-code`.
+
+`--data <folder>` follows `mcp` when the daemon's data folder is not `~/.durablebrowsers`. Claude Code
+is the one a login shell of the distro finds, or `~/.local/bin/claude`, `~/.claude/local/claude`; on
+Windows `%USERPROFILE%\.local\bin\claude.exe`, the PATH, `%APPDATA%\npm\claude.cmd` (through `cmd.exe`:
+a line with a character `cmd.exe` reads as its own is refused). Claude Code's config is read from
+`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` (only `mcpServers.durablebrowsers`), the skill written to
+`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/durablebrowsers/SKILL.md`, marked as ours, so that a removal
+deletes only that file. Each run of `claude` has 30 s, a probe 10 s. The CLI is
+`durablebrowsers connect [claude|check|remove|line] [--wsl DISTRO]`.
 

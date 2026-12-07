@@ -110,11 +110,11 @@ func argsSummary(args json.RawMessage) string {
 				continue
 			}
 			if !strings.Contains(s, "://") {
-				scheme := "https://"
-				if name, _, _ := strings.Cut(s, "/"); thisMachine(strings.SplitN(name, ":", 2)[0]) {
-					scheme = "http://"
+				name, _, _ := strings.Cut(s, "/")
+				if at := strings.LastIndex(name, "@"); at >= 0 {
+					name = name[at+1:]
 				}
-				s = scheme + s
+				s = defaultScheme(strings.SplitN(name, ":", 2)[0]) + s
 			}
 			if o := origin(s); o != "" {
 				parts = append(parts, "url="+o)

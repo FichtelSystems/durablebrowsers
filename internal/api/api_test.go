@@ -30,6 +30,8 @@ import (
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp"
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp/cdptest"
 	"github.com/FichtelSystems/durablebrowsers/internal/chrome"
+	"github.com/FichtelSystems/durablebrowsers/internal/connect"
+	"github.com/FichtelSystems/durablebrowsers/internal/connect/connecttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/fixture"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
@@ -49,6 +51,8 @@ type daemon struct {
 	secret string // a key, for the daemons that make one
 	srv    *api.Server
 	http   *httptest.Server
+	// connect is the machine Connect sets Claude Code up on.
+	connect *connecttest.Fake
 
 	quit chan struct{} // closed when the daemon was asked to stop
 	// clock is the host's time; a test turns it.
@@ -118,6 +122,9 @@ func start(t *testing.T, dir string, real bool) *daemon {
 	srv := &api.Server{Store: d.st, Owner: d.owner, Version: "test", Page: http.NotFoundHandler(), Log: log}
 	d.srv = srv
 	srv.DataDir = dir
+	d.connect = connecttest.New(filepath.Join(dir, "home"))
+	d.connect.Distros = []*connecttest.Distro{{Name: "Ubuntu", Running: true, Claude: "/home/me/.local/bin/claude", Interop: true, Networking: "nat"}}
+	srv.Connect = connect.New(connect.Config{System: d.connect, Windows: true, Exe: `C:\db\durablebrowsers.exe`, DataDir: dir, DefaultDataDir: dir})
 	d.quit = make(chan struct{})
 	srv.Quit = func() { close(d.quit) }
 	d.clock = host.NewFakeClock(time.Now())

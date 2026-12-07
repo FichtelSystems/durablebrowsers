@@ -52,6 +52,15 @@ func split(sent, prefix string) (id, secret string, ok bool) {
 	return id, secret, ok && id != "" && secret != ""
 }
 
+// IDOf is the id of the key a client sends, without checking it.
+func IDOf(sent string) (string, bool) {
+	id, _, ok := split(strings.TrimSpace(sent), Prefix)
+	if !ok {
+		return "", false
+	}
+	return "k_" + id, true
+}
+
 func same(secret string, hash []byte) bool {
 	sum := sha256.Sum256([]byte(secret))
 	return subtle.ConstantTimeCompare(sum[:], hash) == 1

@@ -4,7 +4,7 @@
   import StateDot from './StateDot.svelte';
   import type { Session } from '../lib/types';
   import { layoutKinds, layoutNames, sessionLabel, type LayoutKind } from '../lib/shell';
-  import { routeHash, shortUrl } from '../lib/view';
+  import { shortUrl } from '../lib/view';
 
   let {
     sessions,
@@ -29,10 +29,6 @@
   } = $props();
 
   const layouts = layoutKinds.map((k) => ({ value: k, label: `Layout: ${layoutNames[k]}`, icon: `l${k}` as const }));
-  const views = [
-    { value: 'sessions' as const, label: 'Panes', icon: 'panes' as const, title: 'The sessions in panes (o)' },
-    { value: 'overview' as const, label: 'Overview', icon: 'overview' as const, title: 'Every session as a tile (o)' },
-  ];
 </script>
 
 <div class="strip">
@@ -54,12 +50,11 @@
     <button class="new" title="A new session in the focused pane (n)" aria-label="New session" disabled={busy} onclick={onnew}><Icon name="plus" size={15} /></button>
   </div>
 
-  <div class="tools">
-    {#if !overview}
+  {#if !overview}
+    <div class="tools">
       <Segmented label="Layout" options={layouts} value={kind} iconsOnly onchange={onkind} />
-    {/if}
-    <Segmented label="View" options={views} value={overview ? 'overview' : 'sessions'} onchange={(v) => (location.hash = routeHash({ view: v }))} />
-  </div>
+    </div>
+  {/if}
 </div>
 
 <style>

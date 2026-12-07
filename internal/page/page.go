@@ -118,6 +118,9 @@ type Page struct {
 	secretLoader string
 	// book is the session's secrets to scrub text of, shared by its tabs (the Tabs' own once the page is one of them); its own lock.
 	book atomic.Pointer[secretBook]
+
+	// renders are the renders shown in this tab (render.go), dropped by Detach; guarded by mu.
+	renders []*rendering
 }
 
 // refKey is one element: its backend node id in the process of its frame.
@@ -277,6 +280,10 @@ func (p *Page) Detach() {
 	frames := p.targets
 	p.targets = map[string]*target{}
 	p.closeDialogLocked(0)
+	for _, r := range p.renders {
+		r.drop()
+	}
+	p.renders = nil
 	p.mu.Unlock()
 	for _, t := range frames {
 		p.conn.Forget(t.s.ID())

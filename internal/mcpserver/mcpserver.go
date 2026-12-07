@@ -179,7 +179,7 @@ func newServer(reg *tools.Registry, version, set string) *mcp.Server {
 // smallBody is what an MCP request may carry unless it calls browser_upload: the SDK's own default.
 const smallBody = mcp.DefaultMaxRequestBodyBytes
 
-// limitBody lets only a call of browser_upload carry a body beyond smallBody, up to tools.MaxBody, and answers a larger one with 413 and why.
+// limitBody lets only a call of a tool that takes files (tools.LargeBody) carry a body beyond smallBody, up to tools.MaxBody, and answers a larger one with 413 and why.
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Body == nil {
@@ -190,13 +190,13 @@ func limitBody(next http.Handler) http.Handler {
 		var tooBig *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooBig):
-			http.Error(w, fmt.Sprintf("the request is larger than %d MB: browser_upload takes at most %d MB of files in one call", tools.MaxBody>>20, tools.MaxUpload>>20), http.StatusRequestEntityTooLarge)
+			http.Error(w, fmt.Sprintf("the request is larger than %d MB: browser_upload takes at most %d MB of files in one call, browser_render %d MB", tools.MaxBody>>20, tools.MaxUpload>>20, tools.MaxRender>>20), http.StatusRequestEntityTooLarge)
 			return
 		case err != nil:
 			http.Error(w, "the request could not be read", http.StatusBadRequest)
 			return
 		case len(data) > smallBody && !uploads(data):
-			http.Error(w, fmt.Sprintf("the request is larger than %d MB: only browser_upload takes more", smallBody>>20), http.StatusRequestEntityTooLarge)
+			http.Error(w, fmt.Sprintf("the request is larger than %d MB: only browser_upload and browser_render take more", smallBody>>20), http.StatusRequestEntityTooLarge)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(data))
@@ -205,7 +205,7 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
-// uploads reports whether a JSON-RPC message calls browser_upload.
+// uploads reports whether a JSON-RPC message calls a tool that takes files.
 func uploads(data []byte) bool {
 	var msg struct {
 		Method string `json:"method"`
@@ -213,7 +213,7 @@ func uploads(data []byte) bool {
 			Name string `json:"name"`
 		} `json:"params"`
 	}
-	return json.Unmarshal(data, &msg) == nil && msg.Method == "tools/call" && msg.Params.Name == "browser_upload"
+	return json.Unmarshal(data, &msg) == nil && msg.Method == "tools/call" && tools.LargeBody(msg.Params.Name)
 }
 
 func callerOf(req *mcp.CallToolRequest) (tools.Caller, bool) {

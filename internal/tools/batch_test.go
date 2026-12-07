@@ -282,7 +282,7 @@ func TestBatchLogsEachStep(t *testing.T) {
 }
 
 func TestBatchEveryToolIsDecided(t *testing.T) {
-	notSteps := []string{"browser_batch", "browser_open", "browser_close", "browser_viewport", "browser_screenshot", "browser_animation", "browser_watch", "browser_cookies", "browser_state", "browser_downloads", "browser_transcript", "browser_handoff", "browser_fill_secret", "browser_workflow"}
+	notSteps := []string{"browser_batch", "browser_open", "browser_close", "browser_viewport", "browser_screenshot", "browser_animation", "browser_watch", "browser_cookies", "browser_state", "browser_downloads", "browser_transcript", "browser_handoff", "browser_fill_secret", "browser_workflow", "browser_render"}
 	for _, tool := range base {
 		if !slices.Contains(batchSteps, tool.Name) && !slices.Contains(notSteps, tool.Name) {
 			t.Errorf("%s is neither a step nor left out of the batch's steps on purpose (batch.go, batch_test.go)", tool.Name)

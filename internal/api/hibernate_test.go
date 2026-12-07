@@ -61,7 +61,7 @@ func TestIdleSleepAndWake(t *testing.T) {
 		t.Fatalf("after 25 min without a call: %s (%s)", state, reason)
 	}
 	woke := tool(t, cs, false, "browser_snapshot", nil)
-	if sessionOf(t, woke) != id || !strings.Contains(firstLine(woke), "woke after 15 min; the page was loaded again") || !strings.Contains(firstLine(woke), "https://git.test/") {
+	if sessionOf(t, woke) != id || !strings.Contains(firstLine(woke), "woke after 15 min asleep; the page was loaded again") || !strings.Contains(firstLine(woke), "https://git.test/") {
 		t.Errorf("the call after the sleep:\n%s", woke)
 	}
 }

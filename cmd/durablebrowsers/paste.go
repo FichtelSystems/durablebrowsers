@@ -35,6 +35,8 @@ func pasteLines(base, key, client, keyFile string) string {
 	return b.String()
 }
 
+const connectHint = "\nFor Claude Code, on Windows and in each WSL distro, `durablebrowsers connect claude [--wsl DISTRO]` or the app's\nConnect view does all of this with a key of its own, and checks it.\n"
+
 // shellWord quotes a path for a command line when it holds a space.
 func shellWord(s string) string {
 	if strings.ContainsAny(s, " \t") {
@@ -51,9 +53,13 @@ func firstStart(base, data string, madeWorkspace bool) string {
 	if madeWorkspace {
 		b.WriteString(": the workspace \"default\" is made")
 	}
-	fmt.Fprintf(&b, " in %s.\n\n  1. Make a key:   durablebrowsers key create --name claude --key-file <file>\n", data)
-	b.WriteString("                   (it writes the key to the file, and prints the lines to paste for each client)\n")
-	fmt.Fprintf(&b, "  2. Paste the first one into Claude Code, for every folder:\n\n     claude mcp add --scope user durablebrowsers --env %s=<file> -- durablebrowsers mcp --client claude-code\n\n", keyFileEnv)
-	b.WriteString("  3. Check it:     durablebrowsers doctor\n\nThe page: durablebrowsers open\n\n")
+	fmt.Fprintf(&b, " in %s.\n\n", data)
+	b.WriteString("  1. Set Claude Code up, with one button in the app's Connect view (durablebrowsers open), or here:\n\n")
+	b.WriteString("     durablebrowsers connect claude                 Claude Code on this machine\n")
+	b.WriteString("     durablebrowsers connect claude --wsl Ubuntu    Claude Code in a WSL distro\n\n")
+	b.WriteString("     (a key in a file, the line of durablebrowsers in Claude Code, the skill, then a check)\n")
+	b.WriteString("  2. Check it:     durablebrowsers connect check\n\n")
+	b.WriteString("Another client: durablebrowsers key create --name NAME --key-file <file> prints the lines to paste.\n")
+	b.WriteString("The page: durablebrowsers open\n\n")
 	return b.String()
 }

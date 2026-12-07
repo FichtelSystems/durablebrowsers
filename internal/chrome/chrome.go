@@ -92,6 +92,9 @@ func args(o Options) []string {
 		"--metrics-recording-only",
 		"--mute-audio",
 		"--password-store=basic",
+		// A dev server on this machine often has a self-signed certificate; this ignores certificate
+		// errors for loopback names only, every other site keeps its checks.
+		"--allow-insecure-localhost",
 	}
 	if !o.Headed {
 		a = append(a, "--headless=new", "--disable-gpu")

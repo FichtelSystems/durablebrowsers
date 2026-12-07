@@ -56,7 +56,7 @@
 </script>
 
 <Page column>
-  <PageHead title="Activity" sub="{scope.kind === 'workspace' ? 'workspace' : scope.kind} · {title}">
+  <PageHead title="Activity" sub="{title} · every call and step of this {scope.kind}, newest first">
     {#snippet actions()}
       <nav class="scopes" aria-label="Whose activity">
         <a class="scope" class:on={scope.kind === 'workspace'} href={routeHash({ view: 'activity', scope: 'workspace', id: '' })}>{workspace.name}</a>
@@ -85,7 +85,7 @@
       <span class="num">Took</span>
       <span class="num">Size</span>
     </div>
-    <List label="Activity" count={events.length} first={events[0]?.id ?? ''} height="calc(100vh - 160px)" onnearend={() => void feed?.more()}>
+    <List label="Activity" count={events.length} first={events[0]?.id ?? ''} height="calc(100vh - 200px)" onnearend={() => void feed?.more()}>
       {#snippet row(i)}
         {@const r = eventRow(events[i])}
         <div class="line" class:step={r.kind !== 'call'}>

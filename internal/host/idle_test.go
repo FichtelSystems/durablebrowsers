@@ -88,7 +88,7 @@ func TestIdleSessionHibernatesAndWakes(t *testing.T) {
 	for _, e := range events {
 		texts = append(texts, e.Text)
 	}
-	if all := strings.Join(texts, "\n"); !strings.Contains(all, "hibernated: nobody used it for 10m") || !strings.Contains(all, "woke after 2h0m0s") {
+	if all := strings.Join(texts, "\n"); !strings.Contains(all, "hibernated: nobody used it for 10m") || !strings.Contains(all, "woke after 2h0m0s asleep") {
 		t.Errorf("the events:\n%s", all)
 	}
 }

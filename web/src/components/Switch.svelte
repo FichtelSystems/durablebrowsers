@@ -15,6 +15,7 @@
     align-items: center;
     gap: 8px;
     color: var(--text-2);
+    white-space: nowrap;
     cursor: pointer;
   }
 

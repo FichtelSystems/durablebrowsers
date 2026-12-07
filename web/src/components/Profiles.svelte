@@ -199,8 +199,8 @@
               <td>
                 <span class="chip" title={p.mode === 'light' ? 'Cookies, localStorage and IndexedDB in a sealed file; a tab of a shared browser. Not kept: service workers, the cache, permissions, history.' : 'A whole Chrome profile folder; a browser of its own'}>{p.mode}</span>
               </td>
-              <td class="muted mono">{sizeText(p.sizeBytes)}</td>
-              <td class="muted">{trash ? `trashed ${ago(p.trashedAt, now)}` : ago(p.lastUsedAt, now)}</td>
+              <td class="muted mono nowrap">{sizeText(p.sizeBytes)}</td>
+              <td class="muted nowrap">{trash ? `trashed ${ago(p.trashedAt, now)}` : ago(p.lastUsedAt, now)}</td>
               <td class="muted sites" title={p.sites.join('\n')}>{can.cookies && p.sites.length === 0 ? 'running: see Cookies' : sitesText(p.sites)}</td>
               <td class="muted">
                 <span class="held">{#if held}<StateDot state={held.state} word={false} />{/if}{heldText(p, sessions)}</span>
@@ -287,6 +287,11 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
+  }
+
+  .nowrap {
+    white-space: nowrap;
   }
 
   .act {

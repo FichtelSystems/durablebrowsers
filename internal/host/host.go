@@ -1101,7 +1101,7 @@ func (h *Host) ensure(ctx context.Context, x *store.Session, by store.Actor) (*r
 	case seen.Woke && recycled:
 		h.eventBy(*x, by, "woke in a new browser")
 	case seen.Woke:
-		h.eventBy(*x, by, "woke after "+seen.Slept.Round(time.Second).String())
+		h.eventBy(*x, by, "woke after "+seen.Slept.Round(time.Second).String()+" asleep")
 	}
 	h.mu.Lock()
 	rt.workspaceID, rt.lastUse = x.WorkspaceID, now

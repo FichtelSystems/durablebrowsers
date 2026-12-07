@@ -14,15 +14,29 @@ On its first start with an empty data folder the daemon makes the workspace `def
 ```
 First start: the workspace "default" is made in <data folder>.
 
-  1. Make a key:   durablebrowsers key create --name claude --key-file <file>
-  2. Paste the first one into Claude Code, for every folder:
-     claude mcp add --scope user durablebrowsers --env DURABLEBROWSERS_KEY_FILE=<file> -- durablebrowsers mcp --client claude-code
-  3. Check it:     durablebrowsers doctor
+  1. Set Claude Code up, with one button in the app's Connect view (durablebrowsers open), or here:
+
+     durablebrowsers connect claude                 Claude Code on this machine
+     durablebrowsers connect claude --wsl Ubuntu    Claude Code in a WSL distro
+
+     (a key in a file, the line of durablebrowsers in Claude Code, the skill, then a check)
+  2. Check it:     durablebrowsers connect check
+
+Another client: durablebrowsers key create --name NAME --key-file <file> prints the lines to paste.
 ```
 
 The daemon never makes a key itself: a key is shown once, by the command that made it.
 
-## 2. A key for each client
+## 2. Claude Code
+
+`durablebrowsers connect claude` sets Claude Code on Windows up, `durablebrowsers connect claude --wsl
+<Distro>` the one in a WSL distro, each with a key of its own in a file, and checks the line; the app's
+Connect view does the same with a button. What each step does, and what to do when one cannot run:
+[Connect Claude Code](Connect.md). Then start a new Claude Code session.
+
+## 3. A key for another client
+
+For any other client, or for Claude Code set up by hand, make a key yourself:
 
 ```
 durablebrowsers key create --name claude --client claude-code --key-file ~/.durablebrowsers.key
@@ -59,7 +73,7 @@ read. The stdio line takes the key from a file (`DURABLEBROWSERS_KEY_FILE`) or `
 never from an argument. The page's key view cannot write a file: its Claude Code line keeps a
 placeholder for it; save the key into a new file for yourself, or make the key in a terminal.
 
-## 3. Check
+## 4. Check
 
 ```
 durablebrowsers doctor
@@ -75,7 +89,10 @@ ok    mcp       http://127.0.0.1:4330/mcp answers and asks for a key
 A line marked `FAIL` has an arrow line saying what to do; see [Troubleshooting](Troubleshooting.md).
 `info` is not a fault (for example, no daemon runs yet).
 
-## 4. The window
+`durablebrowsers connect check [--wsl <Distro>]` runs the line Claude Code has there and says how many
+tools answered.
+
+## 5. The window
 
 ```
 durablebrowsers window
@@ -89,15 +106,29 @@ http addresses instead." and opens your default browser. `durablebrowsers open` 
 of the daemon signs the page in a browser out: run `durablebrowsers open` again then. The window
 stays signed in.
 
-The page has a rail on the left: your workspaces (with how many sessions each has, and a red count of
-failed ones), the views of the workspace shown (Panes, Overview, Activity, Profiles, Keys, Settings),
-"Needs you" for every workspace (an amber count when something waits), and at its foot the browsers
-running and their memory against the budget, the daemon's version and the switch between the dark
-and the light theme. "Search or run…" (Ctrl K) opens the palette: every command and every tool.
+The page has a rail on the left. At its top, under "Search or run…" (Ctrl K, the palette: every
+command and every tool), the workspace shown: its name, how many sessions it has and a red count of
+failed ones; click it to choose another workspace or make a new one. Under it:
+
+- **Workspaces**: every workspace, to make, rename (Rename) or delete (the bin; it asks first, closes
+  its sessions, revokes its keys and puts its profiles in the trash; the last one is kept). Its tabs
+  **Keys** (the keys of the workspace shown, and the app keys) and **Connect** (see
+  [Connect Claude Code](Connect.md)).
+- Then the workspace shown, under its name:
+  - **Panes**: its sessions, with the tabs Panes (the live panes, the default), Overview (every session
+    as a tile; O switches), Activity, Projects, Replays, Profiles and Needs you. Needs you covers every
+    workspace; its amber count, when something waits, is on its tab and on Panes in the rail.
+  - **Workflows & Sites**: the tabs Workflows and Sites.
+  - **Settings**: the workspace's settings and the daemon's.
+
+A rail entry opens the tab you had open there last; clicked again it opens the first. At the rail's
+foot are the browsers running and their memory against the budget, the daemon's version and the
+switch between the dark and the light theme. Addresses of the page from before (`#/overview`,
+`#/keys`, `#/sites/…`) open the same view in its new place.
 Then give your client a task: its first `browser_navigate` opens a browser, and
 `browser_open {"profile": "gitlab"}` opens one that keeps its logins.
 
-## 5. Working in a session
+## 6. Working in a session
 
 A session's pane takes your mouse (click, double and right click, hover, drag, the wheel), your keys,
 pastes and what an input method composes, and sends them to the page. Under the pane's address the

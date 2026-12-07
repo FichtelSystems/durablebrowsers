@@ -84,6 +84,9 @@
   {#if sessions.length === 0}
     <Empty icon="browser" title="No session in this workspace">
       An agent with one of its keys opens one with its first <span class="mono">browser_navigate</span>. Or open one yourself above.
+      {#snippet actions()}
+        <a class="btn" href={routeHash({ view: 'connect' })}><Icon name="plug" size={14} />Connect a client</a>
+      {/snippet}
     </Empty>
   {:else}
     <List grid>

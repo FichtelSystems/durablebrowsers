@@ -133,6 +133,9 @@
   {:else if list.length === 0}
     <Empty icon="folder" title="No project yet">
       A project is made the first time a client says where it works: the stdio bridge sends its folder on its own, other clients the Durable-Project header.
+      {#snippet actions()}
+        <a class="btn" href={routeHash({ view: 'connect' })}><Icon name="plug" size={14} />Connect a client</a>
+      {/snippet}
     </Empty>
   {:else}
     <List box height="70vh">

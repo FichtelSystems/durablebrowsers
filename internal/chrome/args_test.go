@@ -9,7 +9,7 @@ import (
 // Chrome reads only the last of a repeated switch, so each of these is there once.
 func TestTunedCommandLine(t *testing.T) {
 	a := args(Options{UserDataDir: "x"})
-	for _, want := range []string{"--disable-component-extensions-with-background-pages", "--js-flags=--optimize-for-size", "--headless=new", "--disable-gpu"} {
+	for _, want := range []string{"--disable-component-extensions-with-background-pages", "--js-flags=--optimize-for-size", "--headless=new", "--disable-gpu", "--allow-insecure-localhost"} {
 		if !slices.Contains(a, want) {
 			t.Errorf("no %s in %v", want, a)
 		}
@@ -23,7 +23,7 @@ func TestTunedCommandLine(t *testing.T) {
 	if len(features) != 1 || !slices.Contains(strings.Split(features[0], ","), "WebUIOmniboxPopup") {
 		t.Errorf("--disable-features: %v", features)
 	}
-	for _, unwanted := range []string{"--disable-site-isolation-trials", "--process-per-site", "--single-process"} {
+	for _, unwanted := range []string{"--disable-site-isolation-trials", "--process-per-site", "--single-process", "--ignore-certificate-errors"} {
 		if slices.ContainsFunc(a, func(s string) bool { return strings.HasPrefix(s, unwanted) }) {
 			t.Errorf("%s weakens the isolation of sessions", unwanted)
 		}

@@ -340,7 +340,7 @@ type call struct {
 func woke(slept time.Duration, unkept int) string {
 	note := "woke: the page was loaded again"
 	if slept > 0 {
-		note = "woke after " + ago(slept) + "; the page was loaded again"
+		note = "woke after " + ago(slept) + " asleep; the page was loaded again"
 	}
 	switch {
 	case unkept == 1:
@@ -513,11 +513,7 @@ func (r *Registry) address(workspaceID, raw string) (string, error) {
 		}
 	default:
 		name, _, _ := strings.Cut(before, "/")
-		if thisMachine(name) {
-			raw = "http://" + raw
-		} else {
-			raw = "https://" + raw
-		}
+		raw = defaultScheme(name) + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Host == "" && (u.Scheme == "http" || u.Scheme == "https")) {
@@ -623,6 +619,16 @@ func (r *Registry) refusedHost(workspaceID, host, port string) string {
 		return whyNotAllowed
 	}
 	return ""
+}
+
+// defaultScheme is the scheme an address typed without one gets, as Chrome's address bar gives it: a dev
+// server on this machine or a private network seldom has a certificate.
+func defaultScheme(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if _, isIP := hostIP(host); isIP || thisMachine(host) || privateName(host) {
+		return "http://"
+	}
+	return "https://"
 }
 
 func privateName(host string) bool {

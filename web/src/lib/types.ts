@@ -508,3 +508,56 @@ export interface ProjectDetail {
   noteList: SiteNote[];
   replayList: SavedReplay[];
 }
+
+export interface ConnectSetup {
+  state: 'none' | 'ours' | 'other';
+  keyId: string;
+  keyName: string;
+  workspace: string;
+  keyAlive: boolean;
+  keyFile: string;
+  skill: boolean;
+  command: string;
+}
+
+export interface ConnectTarget {
+  id: string;
+  kind: 'windows' | 'wsl' | 'local';
+  name: string;
+  distro?: string;
+  defaultDistro?: boolean;
+  running?: boolean;
+  probed: boolean;
+  claude: { found: boolean; path: string; version: string } | null;
+  wsl?: { networking: string; interop: boolean } | null;
+  setup: ConnectSetup | null;
+  problem: string;
+  label: string;
+}
+
+export interface ConnectStep {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ConnectCheck {
+  ok: boolean;
+  tools: number;
+  ms: number;
+  detail: string;
+}
+
+export interface ConnectDone {
+  ok: boolean;
+  steps: ConnectStep[];
+  target: ConnectTarget;
+  check?: ConnectCheck | null;
+}
+
+export interface ConnectKey {
+  keyId: string;
+  keyFile: string;
+  line: string;
+  steps: ConnectStep[];
+}

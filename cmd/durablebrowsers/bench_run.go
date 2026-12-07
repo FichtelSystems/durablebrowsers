@@ -30,8 +30,11 @@ const (
 	benchInUse     = 10
 	benchSnapshots = 5
 	benchElements  = 3000
-	benchIdleWatch = 3 * time.Second
-	benchQuiet     = 2 * time.Second
+	// Windows counts a process's CPU in 15.6 ms ticks: over 3 s right after the warm browser came up,
+	// one to three ticks of the start's tail read as 0.5 to 1.6 % and flipped the 1 % budget. Settled
+	// for 5 s and watched for 10 s, a tick is 0.16 %.
+	benchIdleWatch = 10 * time.Second
+	benchQuiet     = 5 * time.Second
 	benchCallWait  = 45
 )
 

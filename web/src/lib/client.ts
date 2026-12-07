@@ -1,5 +1,9 @@
 import { parseAim, parseRefs, type CursorHooks } from './cursor';
 import type {
+  ConnectCheck,
+  ConnectDone,
+  ConnectKey,
+  ConnectTarget,
   DaemonInfo,
   EventPage,
   EventScope,
@@ -65,6 +69,8 @@ export interface Client {
   watchState(on: (s: State, changes: Change[] | null) => void, lost: (isLost: boolean) => void, signedOut?: () => void): () => void;
   sessions(q: { workspace?: string; state?: Session['state']; limit?: number; cursor?: string }): Promise<SessionPage>;
   createWorkspace(name: string): Promise<Workspace>;
+  renameWorkspace(id: string, name: string): Promise<void>;
+  deleteWorkspace(id: string): Promise<void>;
   createKey(workspace: string, name: string, tools?: ToolSet, extra?: { role?: Key['role']; expiresAt?: number }): Promise<{ key: Key; secret: string }>;
   createAppKey(name: string, limits?: Partial<AppLimits>, tools?: ToolSet, expiresAt?: number): Promise<{ key: Key; secret: string }>;
   revokeKey(id: string): Promise<void>;
@@ -74,6 +80,12 @@ export interface Client {
    none, at most '7d').
    */
   rotateKey(id: string, grace?: string): Promise<{ key: Key; secret: string }>;
+  connect(): Promise<ConnectTarget[]>;
+  connectProbe(target: string): Promise<ConnectTarget>;
+  connectSetup(target: string, body: { workspace: string; tools?: ToolSet; skill?: boolean; replace?: boolean }): Promise<ConnectDone>;
+  connectCheck(target: string): Promise<ConnectCheck>;
+  connectKey(target: string, body: { workspace: string; tools?: ToolSet }): Promise<ConnectKey>;
+  connectRemove(target: string): Promise<ConnectDone>;
   openSession(workspace: string, what: NewSession): Promise<Session>;
   closeSession(id: string, keep?: boolean): Promise<void>;
   setControl(id: string, control: Control): Promise<Session>;
@@ -343,6 +355,8 @@ export function httpClient(net: Net = browser()): Client {
     logins: async () => (await call<{ logins: Login[] }>('GET', '/api/v1/owner/logins')).logins,
     endLogin: (id) => call('DELETE', `/api/v1/owner/logins/${encodeURIComponent(id)}`),
     createWorkspace: (name) => call('POST', '/api/v1/workspaces', { name }),
+    renameWorkspace: async (id, name) => void (await call('PATCH', `/api/v1/workspaces/${encodeURIComponent(id)}`, { name })),
+    deleteWorkspace: (id) => call('DELETE', `/api/v1/workspaces/${encodeURIComponent(id)}`),
     createKey: (workspace, name, tools, extra) =>
       call('POST', `/api/v1/workspaces/${encodeURIComponent(workspace)}/keys`, {
         name,
@@ -355,6 +369,12 @@ export function httpClient(net: Net = browser()): Client {
     patchKey: (id, patch) => call('PATCH', `/api/v1/keys/${encodeURIComponent(id)}`, patch),
     rotateKey: (id, grace) => call('POST', `/api/v1/keys/${encodeURIComponent(id)}/rotate`, grace ? { grace } : {}),
     revokeKey: (id) => call('DELETE', `/api/v1/keys/${encodeURIComponent(id)}`),
+    connect: async () => (await call<{ targets: ConnectTarget[] }>('GET', '/api/v1/connect')).targets,
+    connectProbe: (t) => call('POST', `/api/v1/connect/${encodeURIComponent(t)}/probe`),
+    connectSetup: (t, body) => call('POST', `/api/v1/connect/${encodeURIComponent(t)}`, body),
+    connectCheck: (t) => call('POST', `/api/v1/connect/${encodeURIComponent(t)}/check`),
+    connectKey: (t, body) => call('POST', `/api/v1/connect/${encodeURIComponent(t)}/key`, body),
+    connectRemove: (t) => call('DELETE', `/api/v1/connect/${encodeURIComponent(t)}`),
     openSession: (workspace, what) => call('POST', `/api/v1/workspaces/${encodeURIComponent(workspace)}/sessions`, what),
     closeSession: (id, keep) => call('DELETE', `/api/v1/sessions/${encodeURIComponent(id)}${keep ? '?keep=1' : ''}`),
     workspace: (id) => call('GET', `/api/v1/workspaces/${encodeURIComponent(id)}`),

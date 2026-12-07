@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/FichtelSystems/durablebrowsers/internal/api"
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp/cdptest"
+	"github.com/FichtelSystems/durablebrowsers/internal/connect"
+	"github.com/FichtelSystems/durablebrowsers/internal/connect/connecttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
 	"github.com/FichtelSystems/durablebrowsers/internal/mcpserver"
@@ -28,6 +31,8 @@ type trayDaemon struct {
 	c     common
 	token string
 	quits atomic.Int32
+	// connect is the machine the daemon sets Claude Code up on.
+	connect *connecttest.Fake
 }
 
 func startTrayDaemon(t *testing.T) *trayDaemon {
@@ -61,7 +66,9 @@ func startTrayDaemon(t *testing.T) *trayDaemon {
 	srv.Host, srv.Tools, srv.MCP = h, reg, mcpserver.New(reg, st, "test")
 	hs := httptest.NewServer(srv.Handler())
 	reg.Self = []string{strings.TrimPrefix(hs.URL, "http://")}
-	d := &trayDaemon{token: owner.Token()}
+	d := &trayDaemon{token: owner.Token(), connect: connecttest.New(filepath.Join(dir, "home"))}
+	d.connect.Distros = []*connecttest.Distro{{Name: "Ubuntu", Running: true, Claude: "/home/me/.local/bin/claude", Interop: true}}
+	srv.Connect = connect.New(connect.Config{System: d.connect, Windows: runtime.GOOS == "windows", Exe: `C:\db\durablebrowsers.exe`, DataDir: dir})
 	var once sync.Once
 	end := func() { once.Do(func() { h.Shutdown(); hs.Close() }) }
 	srv.Quit = func() { d.quits.Add(1); end() }

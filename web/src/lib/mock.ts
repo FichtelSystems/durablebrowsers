@@ -1,4 +1,5 @@
 import { ApiError, type Client } from './client';
+import { mockConnect } from './mock_connect';
 import { mockReplays } from './mock_replays';
 import { mockSites } from './mock_sites';
 import { mockWorkflows } from './mock_workflows';
@@ -365,6 +366,7 @@ export function mockClient(): Client {
   return {
     ...workflowMocks,
     ...replayMocks,
+    ...mockConnect(),
     ...mockSites({
       sessions: () => state.sessions, profiles: () => profileList, keys: () => state.keys,
       workflows: workflowMocks.workflows, replays: replayMocks.replays, replay: replayMocks.replay, app,
@@ -480,6 +482,22 @@ export function mockClient(): Client {
       state.workspaces.push(ws);
       changed();
       return ws;
+    },
+    async renameWorkspace(wid, name) {
+      const ws = state.workspaces.find((w) => w.id === wid);
+      if (!ws) throw new ApiError(404, 'not_found', `workspace "${wid}": not found`);
+      if (state.workspaces.some((w) => w.id !== wid && w.name === name)) throw new ApiError(409, 'exists', `workspace "${name}": already exists`);
+      ws.name = name;
+      changed();
+    },
+    async deleteWorkspace(wid) {
+      if (!state.workspaces.some((w) => w.id === wid)) throw new ApiError(404, 'not_found', `workspace "${wid}": not found`);
+      if (state.workspaces.length === 1) throw new ApiError(409, 'last_workspace', 'the last workspace is kept');
+      state.workspaces = state.workspaces.filter((w) => w.id !== wid);
+      state.sessions = state.sessions.filter((s) => s.workspaceId !== wid);
+      state.keys = state.keys.filter((k) => k.workspaceId !== wid);
+      for (const p of profileList) if (p.workspaceId === wid && !p.trashedAt) p.trashedAt = Date.now();
+      changed();
     },
     async createKey(workspace, name, tools, extra) {
       const role = extra?.role ?? 'control';

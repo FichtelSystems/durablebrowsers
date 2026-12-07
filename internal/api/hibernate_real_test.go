@@ -53,7 +53,7 @@ func TestRealIdleWakeKeepsTheTab(t *testing.T) {
 	// It slept 5 min: it fell asleep 10 min after the last call.
 	woke := tool(t, cs, false, "browser_snapshot", nil)
 	t.Logf("after the sleep:\n%s", woke)
-	if sessionOf(t, woke) != id || !strings.Contains(firstLine(woke), "woke after 5 min; the page was loaded again") {
+	if sessionOf(t, woke) != id || !strings.Contains(firstLine(woke), "woke after 5 min asleep; the page was loaded again") {
 		t.Errorf("the first line after the sleep: %s", firstLine(woke))
 	}
 	if !strings.Contains(woke, `heading "Signed in as alice" [level=1]`) {

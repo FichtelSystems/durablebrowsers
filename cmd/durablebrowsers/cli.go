@@ -635,10 +635,10 @@ func keyCommand(args []string, out io.Writer) error {
 			label = "claude-code"
 		}
 		if file != nil {
-			fmt.Fprintf(out, "The key is in %s (shown nowhere else). Paste one of these into the client (label %s):\n\n%s", path, label, pasteLines(base, "", label, path))
+			fmt.Fprintf(out, "The key is in %s (shown nowhere else). Paste one of these into the client (label %s):\n\n%s%s", path, label, pasteLines(base, "", label, path), connectHint)
 			return nil
 		}
-		fmt.Fprintf(out, "%s\n\nShown once. Paste one of these into the client (label %s):\n\n%s", made.Secret, label, pasteLines(base, made.Secret, label, ""))
+		fmt.Fprintf(out, "%s\n\nShown once. Paste one of these into the client (label %s):\n\n%s%s", made.Secret, label, pasteLines(base, made.Secret, label, ""), connectHint)
 		return nil
 	case "expires":
 		if len(words) != 3 {

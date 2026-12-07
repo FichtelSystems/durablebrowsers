@@ -29,6 +29,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/FichtelSystems/durablebrowsers/internal/connect"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
 	"github.com/FichtelSystems/durablebrowsers/internal/page"
@@ -99,6 +100,8 @@ type Server struct {
 	Embed        []byte
 	// Clock is the time view tokens are made and checked by; nil is the clock on the wall.
 	Clock host.Clock
+	// Connect sets Claude Code up on this machine; nil answers its routes with 503.
+	Connect *connect.Connector
 
 	signin signins
 	// importing is held while a replay file is read: one at a time, since each is up to 512 MB on disk and
@@ -250,6 +253,20 @@ func (s *Server) routes() []route {
 		api("DELETE /api/v1/owner/logins/{id}", s.endLogin, doc{summary: "End one login", access: ownerOnly}),
 		api("POST /api/v1/quit", s.quit, doc{summary: "Stop the daemon: sessions with a profile sleep", access: ownerOnly}),
 		api("POST /api/v1/hibernate", s.hibernateAll, doc{summary: "Put every live session with a profile to sleep", access: ownerOnly, out: hibernatedJSON{}}),
+		api("GET /api/v1/connect", s.connectOn(s.connectTargets), doc{summary: "Where Claude Code can be set up: Windows or this machine, and each WSL distro, with what each has",
+			access: ownerOnly, out: connectTargetsJSON{},
+			notes: "Probes Windows (or this machine) and every running distro, each within 10 s; a stopped distro is listed with probed false."}),
+		api("POST /api/v1/connect/{target}/probe", s.connectOn(s.connectProbe), doc{summary: "Look at one target again; a stopped distro is started",
+			access: ownerOnly, out: connect.Target{}, notes: "target: windows, local or wsl:<Distro> (wsl%3AUbuntu), a distro wsl.exe lists."}),
+		api("POST /api/v1/connect/{target}", s.connectOn(s.connectSetup), doc{summary: "Set Claude Code up in a target: a key, its key file, the line, the skill, a check",
+			access: ownerOnly, in: connectIn{}, out: connectedJSON{},
+			notes: "200 also when ok is false: a step that fails stops the rest and undoes the others, the new key revoked. A line durablebrowsers could not put back (not its own) is replaced only with replace: true; without it the setup stops before it makes anything. After a setup that worked, the key the file held before ends in 24 h, so Claude Code sessions running now keep working until they restart. 400 for a workspace that does not exist, 404 for no such target, 409 while another setup of it runs."}),
+		api("POST /api/v1/connect/{target}/check", s.connectOn(s.connectCheck), doc{summary: "Run the line Claude Code has in a target and ask it for its tools, within 30 s",
+			access: ownerOnly, out: connect.Check{}}),
+		api("POST /api/v1/connect/{target}/key", s.connectOn(s.connectKey), doc{summary: "The by-hand setup: a key in the target's key file, and the one line to run there",
+			access: ownerOnly, in: connectKeyIn{}, out: connectKeyJSON{}, notes: "Runs nothing in the target. The key the file held before ends in 24 h. 409 while a setup of it runs."}),
+		api("DELETE /api/v1/connect/{target}", s.connectOn(s.connectRemove), doc{summary: "Take durablebrowsers out of Claude Code in a target: the line when it is this daemon's, the key, the key file and the skill",
+			access: ownerOnly, out: disconnectedJSON{}, notes: "409 while a setup of it runs."}),
 		api("GET /api/v1/janitor/plan", s.janitorPlan, doc{summary: "What the janitor's next run would do", access: ownerOnly, out: actsJSON{}}),
 		api("POST /api/v1/janitor/run", s.janitorRun, doc{summary: "Run the janitor once now", access: ownerOnly, out: actsJSON{}}),
 		api("GET /api/v1/state", s.state, doc{summary: "The first page of sessions, the workspaces, keys, counts, limits and Needs you",
@@ -868,7 +885,7 @@ func body(w http.ResponseWriter, r *http.Request, into any) bool { return bodyOf
 
 func sizeOf(limit int64) string {
 	if limit >= 2<<20 {
-		return fmt.Sprintf("at most %d MB (browser_upload takes %d MB of files in one call)", limit>>20, tools.MaxUpload>>20)
+		return fmt.Sprintf("at most %d MB (browser_upload takes %d MB of files in one call, browser_render %d MB)", limit>>20, tools.MaxUpload>>20, tools.MaxRender>>20)
 	}
 	return fmt.Sprintf("at most %d KB", limit>>10)
 }
@@ -1956,15 +1973,11 @@ func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	closing := r.URL.Query().Get("closeSessions") == "1"
-	k, err := s.Store.Key(id)
-	if err == nil {
-		err = s.Store.RevokeKey(id)
-	}
+	k, err := s.revoke(id)
 	if err != nil {
 		failWith(w, err)
 		return
 	}
-	s.endKeySockets(k.WorkspaceID, k.ID)
 	var closeErr error
 	if closing {
 		closeErr = s.closeKeySessions(r, k)
@@ -2195,7 +2208,7 @@ func (s *Server) callTool(w http.ResponseWriter, r *http.Request) {
 	}
 	args := map[string]any{}
 	limit := int64(1 << 20)
-	if r.PathValue("name") == "browser_upload" {
+	if tools.LargeBody(r.PathValue("name")) {
 		limit = tools.MaxBody
 	}
 	if r.ContentLength != 0 && !bodyOf(w, r, &args, limit) {

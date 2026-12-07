@@ -28,6 +28,13 @@ func TestAddress(t *testing.T) {
 		"127.1:8080":                "http://127.1:8080",
 		"app.localhost:5173/x":      "http://app.localhost:5173/x",
 		"http://1.2.3.4:4330/":      "http://1.2.3.4:4330/",
+		// A private network's dev servers seldom have a certificate, as on this machine.
+		"192.168.1.5:8080/x":      "http://192.168.1.5:8080/x",
+		"devbox:3000":             "http://devbox:3000",
+		"printer.local/":          "http://printer.local/",
+		"wiki.internal":           "http://wiki.internal",
+		"https://localhost:8443/": "https://localhost:8443/",
+		"shop.example:8080":       "https://shop.example:8080",
 	} {
 		got, err := r.address(g.c.WorkspaceID, in)
 		if err != nil || got != want {

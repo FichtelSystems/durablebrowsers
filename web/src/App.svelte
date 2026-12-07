@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Activity from './components/Activity.svelte';
+  import Badge from './components/Badge.svelte';
+  import Connect from './components/Connect.svelte';
   import Keys from './components/Keys.svelte';
   import { appKeys } from './lib/keys';
   import Empty from './components/Empty.svelte';
@@ -19,6 +21,9 @@
   import Spinner from './components/Spinner.svelte';
   import StateDot from './components/StateDot.svelte';
   import Strip from './components/Strip.svelte';
+  import Tabs from './components/Tabs.svelte';
+  import WorkspacesView from './components/Workspaces.svelte';
+  import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte';
   import { applyTheme, readTheme, saveTheme } from './components/theme';
   import { sizeText } from './lib/profiles';
   import Sessions from './components/Sessions.svelte';
@@ -47,7 +52,7 @@
   import { needsCount, noNeeds } from './lib/needs';
   import { covered, SessionLists, type Listed } from './lib/state';
   import type { State, Tool } from './lib/types';
-  import { parseRoute, pickWorkspace, routeHash, sessionsOf, shortUrl, type Route } from './lib/view';
+  import { entryOf, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, shortUrl, tabOf, type Place, type Route } from './lib/view';
 
   let { client }: { client: Client } = $props();
 
@@ -58,7 +63,6 @@
   let chosen = $state(localStorage.getItem('workspace') ?? '');
   let now = $state(Date.now());
   let adding = $state(false);
-  let newName = $state('');
   let error = $state('');
   let light = $state(readTheme(localStorage) === 'light');
   let layouts = $state<Record<string, Layout>>({});
@@ -88,6 +92,13 @@
   const shownIds = $derived(new Set(panes.filter((s) => s !== null).map((s) => s.id)));
   const focused = $derived(panes[layout.focus] ?? null);
   const candidates = $derived(strip.filter((s) => !shownIds.has(s.id)));
+  const place = $derived(placeOf(route));
+  const last = $state<Partial<Record<Place, Route>>>({});
+  const entry = (p: Place) => routeHash(entryOf(p, route, last));
+  $effect(() => {
+    last[placeOf(route)] = route;
+  });
+  const tabTitles: Partial<Record<string, string>> = { sessions: 'The sessions in panes (O)', overview: 'Every session as a tile (O)', needs: 'What waits for you, in every workspace' };
 
   /* A change of the layout is kept at once, so that it survives a reload. */
   function update(l: Layout) {
@@ -170,21 +181,23 @@
     if (!data) return [];
     const out: Command[] = [
       { id: 'go:panes', group: 'Go', title: 'Panes', keys: route.view === 'overview' ? 'o' : undefined, run: () => go({ view: 'sessions' }) },
-      { id: 'go:overview', group: 'Go', title: 'Overview', hint: 'every session as a tile', keys: 'o', run: () => go({ view: 'overview' }) },
-      { id: 'go:activity', group: 'Go', title: 'Activity', hint: 'every call and step of this workspace', run: () => go({ view: 'activity', scope: 'workspace', id: '' }) },
-      { id: 'go:needs', group: 'Go', title: 'Needs you', hint: 'hand-offs, failed sessions, limits reached', run: () => go({ view: 'needs' }) },
-      { id: 'go:settings', group: 'Go', title: 'Settings', hint: 'limits and retention of this workspace', run: () => go({ view: 'settings' }) },
-      { id: 'go:profiles', group: 'Go', title: 'Profiles', hint: 'logins kept between sessions; open one to sign in', run: () => go({ view: 'profiles' }) },
-      { id: 'go:workflows', group: 'Go', title: 'Workflows', hint: 'steps saved per site from a replay, in versions', run: () => go({ view: 'workflows', id: '' }) },
-      { id: 'go:replays', group: 'Go', title: 'Replays', hint: 'what each session did, played back; export and import', run: () => go({ view: 'replays', id: '' }) },
-      { id: 'go:sites', group: 'Go', title: 'Sites', hint: 'per website: workflows, saved replays, notes for agents, the profile to use', run: () => go({ view: 'sites', id: '' }) },
-      { id: 'go:projects', group: 'Go', title: 'Projects', hint: 'the folders clients work in, with their sessions', run: () => go({ view: 'projects', id: '' }) },
-      { id: 'go:keys', group: 'Go', title: 'Keys', hint: 'API keys of this workspace', run: () => go({ view: 'keys' }) },
+      { id: 'go:overview', group: 'Go', title: 'Overview', hint: 'Panes · every session as a tile', keys: 'o', run: () => go({ view: 'overview' }) },
+      { id: 'go:activity', group: 'Go', title: 'Activity', hint: 'Panes · every call and step of this workspace', run: () => go({ view: 'activity', scope: 'workspace', id: '' }) },
+      { id: 'go:projects', group: 'Go', title: 'Projects', hint: 'Panes · the folders clients work in, with their sessions', run: () => go({ view: 'projects', id: '' }) },
+      { id: 'go:replays', group: 'Go', title: 'Replays', hint: 'Panes · what each session did, played back; export and import', run: () => go({ view: 'replays', id: '' }) },
+      { id: 'go:profiles', group: 'Go', title: 'Profiles', hint: 'Panes · logins kept between sessions; open one to sign in', run: () => go({ view: 'profiles' }) },
+      { id: 'go:needs', group: 'Go', title: 'Needs you', hint: 'Panes · hand-offs, failed sessions, limits reached', run: () => go({ view: 'needs' }) },
+      { id: 'go:workflows', group: 'Go', title: 'Workflows', hint: 'Workflows & Sites · steps saved per site from a replay, in versions', run: () => go({ view: 'workflows', id: '' }) },
+      { id: 'go:sites', group: 'Go', title: 'Sites', hint: 'Workflows & Sites · per website: workflows, saved replays, notes for agents, the profile to use', run: () => go({ view: 'sites', id: '' }) },
+      { id: 'go:workspaces', group: 'Go', title: 'Workspaces', hint: 'make, rename and delete workspaces', run: () => go({ view: 'workspaces' }) },
+      { id: 'go:keys', group: 'Go', title: 'Keys', hint: 'Workspaces · API keys of this workspace, and app keys', run: () => go({ view: 'keys' }) },
+      { id: 'go:connect', group: 'Go', title: 'Connect', hint: 'Workspaces · set up Claude Code, Cursor or another client', run: () => go({ view: 'connect' }) },
+      { id: 'go:settings', group: 'Go', title: 'Settings', hint: 'limits and retention of this workspace, and the daemon', run: () => go({ view: 'settings' }) },
     ];
     for (const ws of data.workspaces) {
       if (ws.id !== workspaceId) out.push({ id: `ws:${ws.id}`, group: 'Workspace', title: `Switch to ${ws.name}`, run: () => choose(ws.id) });
     }
-    out.push({ id: 'ws:new', group: 'Workspace', title: 'New workspace', run: () => (adding = true) });
+    out.push({ id: 'ws:new', group: 'Workspace', title: 'New workspace', run: newWorkspace });
     out.push({ id: 'session:new', group: 'Session', title: 'New session in the focused pane', keys: 'n', run: () => void newSession() });
     if (focused) {
       const f = focused;
@@ -216,6 +229,11 @@
   function setKind(k: LayoutKind) {
     update(withKind(layout, k));
     if (route.view !== 'sessions') go({ view: 'sessions' });
+  }
+
+  function newWorkspace() {
+    adding = true;
+    go({ view: 'workspaces' });
   }
 
   function setLight(on: boolean) {
@@ -264,20 +282,6 @@
     localStorage.setItem('workspace', id);
     if (leave && route.view === 'session') go({ view: 'sessions' });
   }
-
-  async function addWorkspace(e: SubmitEvent) {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    error = '';
-    try {
-      const ws = await client.createWorkspace(newName.trim());
-      newName = '';
-      adding = false;
-      choose(ws.id);
-    } catch (err) {
-      error = err instanceof ApiError ? err.message : String(err);
-    }
-  }
 </script>
 
 {#if status === 'loading'}
@@ -323,45 +327,20 @@
         <kbd>Ctrl K</kbd>
       </button>
 
-      <div class="label caps">
-        <span>Workspaces</span>
-        <button class="btn quiet icon sm" onclick={() => (adding = true)} title="New workspace" aria-label="New workspace"><Icon name="plus" size={14} /></button>
-      </div>
-      {#each data.workspaces as ws (ws.id)}
-        {@const c = data.counts.workspaces[ws.id]}
-        <button class="item ws" class:on={ws.id === workspaceId} onclick={() => choose(ws.id)} title={ws.managedBy ? `Managed by the app ${ws.managedBy.name}` : ws.name}>
-          <span class="avatar" aria-hidden="true">{ws.name.slice(0, 1).toUpperCase()}</span>
-          <span class="ellipsis">{ws.name}</span>
-          {#if ws.managedBy}<span class="by ellipsis">{ws.managedBy.name}</span>{/if}
-          {#if c?.failed}<span class="badge bad" title="{c.failed} failed">{c.failed}</span>{/if}
-          <span class="count">{c?.sessions || ''}</span>
-        </button>
-      {/each}
-      {#if adding}
-        <form class="add" onsubmit={addWorkspace}>
-          <!-- svelte-ignore a11y_autofocus -->
-          <input class="field" placeholder="Name, then Enter" bind:value={newName} autofocus aria-label="Name of the workspace" onkeydown={(e) => e.key === 'Escape' && (adding = false)} onblur={() => !newName.trim() && (adding = false)} />
-        </form>
-      {/if}
-
-      <div class="label caps"><span class="ellipsis">{workspace?.name ?? ''}</span></div>
-      <a class="item" class:on={route.view === 'sessions' || route.view === 'session'} href={routeHash({ view: 'sessions' })}><Icon name="panes" /><span class="ellipsis">Panes</span></a>
-      <a class="item" class:on={route.view === 'overview'} href={routeHash({ view: 'overview' })}><Icon name="overview" /><span class="ellipsis">Overview</span><kbd class="hint">O</kbd></a>
-      <a class="item" class:on={route.view === 'activity'} href={routeHash({ view: 'activity', scope: 'workspace', id: '' })}><Icon name="activity" /><span class="ellipsis">Activity</span></a>
-      <a class="item" class:on={route.view === 'projects'} href={routeHash({ view: 'projects', id: '' })}><Icon name="folder" /><span class="ellipsis">Projects</span></a>
-      <a class="item" class:on={route.view === 'replays'} href={routeHash({ view: 'replays', id: '' })}><Icon name="film" /><span class="ellipsis">Replays</span></a>
-      <a class="item" class:on={route.view === 'workflows'} href={routeHash({ view: 'workflows', id: '' })}><Icon name="workflow" /><span class="ellipsis">Workflows</span></a>
-      <a class="item" class:on={route.view === 'sites'} href={routeHash({ view: 'sites', id: '' })}><Icon name="globe" /><span class="ellipsis">Sites</span></a>
-      <a class="item" class:on={route.view === 'profiles'} href={routeHash({ view: 'profiles' })}><Icon name="profile" /><span class="ellipsis">Profiles</span></a>
-      <a class="item" class:on={route.view === 'keys'} href={routeHash({ view: 'keys' })}><Icon name="key" /><span class="ellipsis">Keys</span></a>
-      <a class="item" class:on={route.view === 'settings'} href={routeHash({ view: 'settings' })}><Icon name="settings" /><span class="ellipsis">Settings</span></a>
-
-      <div class="label caps"><span>Everywhere</span></div>
-      <a class="item" class:on={route.view === 'needs'} href={routeHash({ view: 'needs' })}>
-        <Icon name="bell" />
-        <span class="ellipsis">Needs you</span>
-        {#if nc}<span class="badge warn">{nc}</span>{/if}
+      <WorkspaceSwitcher workspaces={data.workspaces} counts={data.counts.workspaces} current={workspaceId} onchoose={(id) => choose(id)} onnew={newWorkspace} />
+      <a class="item" class:on={place === 'workspaces'} href={entry('workspaces')} title="Make, rename and delete workspaces; their keys and Connect">
+        <Icon name="layers" /><span class="ellipsis">Workspaces</span>
       </a>
+
+      {#if workspace}
+        <div class="label caps"><span class="ellipsis" title="The workspace shown">{workspace.name}</span></div>
+        <a class="item" class:on={place === 'panes'} href={entry('panes')} title="Sessions, overview, activity, projects, replays, profiles, needs you">
+          <Icon name="panes" /><span class="ellipsis">Panes</span>
+          {#if nc}<Badge count={nc} tone="warn" title="{nc} waiting for you, in every workspace" />{/if}
+        </a>
+        <a class="item" class:on={place === 'library'} href={entry('library')}><Icon name="workflow" /><span class="ellipsis">Workflows & Sites</span></a>
+        <a class="item" class:on={place === 'settings'} href={entry('settings')}><Icon name="settings" /><span class="ellipsis">Settings</span></a>
+      {/if}
 
       <div class="foot">
         <div class="use">
@@ -401,12 +380,21 @@
           <button class="btn quiet icon sm" onclick={() => (error = '')} aria-label="Dismiss" title="Dismiss"><Icon name="x" size={14} /></button>
         </div>
       {/if}
-      {#if !workspace}
+      {#if workspace && places[place].tabs.length > 1}
+        <Tabs
+          label={places[place].label}
+          current={tabOf(route)}
+          tabs={places[place].tabs.map((t) => ({ id: t.id, label: t.label, href: routeHash(t.route), title: tabTitles[t.id], count: t.id === 'needs' ? nc : 0 }))}
+        />
+      {/if}
+      {#if route.view === 'workspaces'}
+        <WorkspacesView {client} workspaces={data.workspaces} counts={data.counts.workspaces} keys={data.keys} current={workspaceId} {now} bind:adding onchoose={(id) => choose(id)} />
+      {:else if !workspace}
         <Page>
           <Empty icon="layers" title="No workspace yet">
             A workspace holds sessions, profiles and keys. Make one to start.
             {#snippet actions()}
-              <button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={14} />New workspace</button>
+              <button class="btn primary" onclick={newWorkspace}><Icon name="plus" size={14} />New workspace</button>
             {/snippet}
           </Empty>
         </Page>
@@ -434,6 +422,8 @@
         <Sites {client} {workspace} {now} id={route.id} onopen={(id) => go({ view: 'sites', id })} />
       {:else if route.view === 'projects'}
         <Projects {client} {workspace} {now} id={route.id} onopen={(id) => go({ view: 'projects', id })} />
+      {:else if route.view === 'connect'}
+        <Connect {client} {workspace} workspaces={data.workspaces} />
       {:else if route.view === 'keys'}
         <Keys {client} {workspace} keys={data.keys.filter((k) => k.workspaceId === workspaceId)} appKeys={appKeys(data)} workspaces={data.workspaces} {now} />
       {:else}
@@ -596,12 +586,6 @@
     padding: 12px 4px 4px 8px;
   }
 
-  .label .btn {
-    width: 22px;
-    height: 22px;
-    margin: -4px 0;
-  }
-
   .item {
     display: flex;
     flex: none;
@@ -632,79 +616,6 @@
 
   .item .ellipsis {
     flex: 1;
-  }
-
-  .item .hint {
-    opacity: 0;
-  }
-
-  .item:hover .hint {
-    opacity: 1;
-  }
-
-  .avatar {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    border: 1px solid var(--border-strong);
-    border-radius: 5px;
-    background: var(--surface-2);
-    color: var(--text-2);
-    font-size: 10px;
-    font-weight: 600;
-  }
-
-  .ws.on .avatar {
-    border-color: var(--text-3);
-    background: var(--text);
-    color: var(--bg);
-  }
-
-  .by {
-    flex: 0 1 auto;
-    max-width: 40%;
-    color: var(--text-3);
-    font-size: 11px;
-  }
-
-  .count {
-    min-width: 12px;
-    color: var(--text-3);
-    font-size: 11px;
-    text-align: right;
-  }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 17px;
-    padding: 0 5px;
-    border-radius: 9px;
-    font-size: 10.5px;
-    font-weight: 650;
-  }
-
-  .badge.warn {
-    background: color-mix(in srgb, var(--starting) 20%, transparent);
-    color: var(--starting);
-  }
-
-  .badge.bad {
-    background: color-mix(in srgb, var(--failed) 18%, transparent);
-    color: var(--failed);
-  }
-
-  .add {
-    padding: 2px 0;
-  }
-
-  .add .field {
-    width: 100%;
   }
 
   .foot {

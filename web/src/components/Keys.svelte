@@ -20,7 +20,8 @@
     type ToolChoice,
   } from '../lib/keys';
   import { pasteLines, type PasteLine } from '../lib/paste';
-  import { ago } from '../lib/view';
+  import { ago, routeHash } from '../lib/view';
+  import CopyLine from './CopyLine.svelte';
   import Empty from './Empty.svelte';
   import Icon from './Icon.svelte';
   import KeyEnd from './KeyEnd.svelte';
@@ -29,6 +30,7 @@
   import Note from './Note.svelte';
   import Page from './Page.svelte';
   import PageHead from './PageHead.svelte';
+  import Segmented from './Segmented.svelte';
 
   let {
     client,
@@ -59,7 +61,6 @@
   let appTools = $state<ToolChoice>({ kind: 'full', picked: [] });
   let appEnd = $state<EndChoice>(noEnd());
   let limit = $state({ maxWorkspaces: '', maxSessions: '', maxLive: '' });
-  let copied = $state('');
 
   // The key being changed: its tools and end as edited, as they were (to send only what changed), and
   // the grace of a rotation.
@@ -69,12 +70,11 @@
   let editFrom = '';
   let grace = $state('1h');
 
-  const lines = $derived<PasteLine[]>(
-    !made
-      ? []
-      : made.app || made.role === 'view'
-        ? [{ label: 'Key', text: made.secret }]
-        : [{ label: 'Key', text: made.secret }, ...pasteLines({ origin: location.origin, name: made.name, secret: made.secret })],
+  let how = $state('Claude Code');
+  const line = $derived<PasteLine | undefined>(
+    made && !made.app && made.role === 'control'
+      ? pasteLines({ origin: location.origin, name: made.name, secret: made.secret }).find((l) => l.label === how)
+      : undefined,
   );
 
   const message = (err: unknown) => (err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err));
@@ -91,7 +91,6 @@
     try {
       const out = await client.createKey(workspace.id, name.trim(), set.tools, { role, expiresAt: at.at || undefined });
       made = { name: out.key.name, secret: out.secret, app: false, role: out.key.role, rotated: false };
-      copied = '';
       name = '';
       end = noEnd();
     } catch (err) {
@@ -121,7 +120,6 @@
       }
       const out = await client.createAppKey(appName.trim(), limits, set.tools, at.at || undefined);
       made = { name: out.key.name, secret: out.secret, app: true, role: 'control', rotated: false };
-      copied = '';
       appName = '';
       appEnd = noEnd();
       limit = { maxWorkspaces: '', maxSessions: '', maxLive: '' };
@@ -187,17 +185,11 @@
     try {
       const out = await client.rotateKey(key.id, grace);
       made = { name: out.key.name, secret: out.secret, app: out.key.kind === 'app', role: out.key.role, rotated: true };
-      copied = '';
       editing = null;
       error = '';
     } catch (err) {
       error = message(err);
     }
-  }
-
-  async function copy(label: string, text: string) {
-    await navigator.clipboard.writeText(text);
-    copied = label;
   }
 </script>
 
@@ -251,25 +243,36 @@
           <strong>{made.rotated ? 'The new secret of' : 'The'} {made.app ? 'app key' : 'key'} "{made.name}"</strong>
           <span class="muted">{made.rotated ? 'Shown once. The old secret works for the grace you chose, then only this one does.' : 'Shown once. Copy it now: it cannot be read again.'}</span>
         </div>
-        <button class="btn" onclick={() => ((made = null), (copied = ''))}><Icon name="check" size={14} />I have it</button>
+        <button class="btn" onclick={() => (made = null)}><Icon name="check" size={14} />I have it</button>
       </div>
       {#if made.app}
         <p class="muted">The app makes its workspaces and their keys with it, within its limits, over the REST API (web/API.md).</p>
       {:else if made.role === 'view'}
         <p class="muted">A view key reads this workspace over the REST API as a bearer and has no MCP, so there are no lines for a client.</p>
-      {:else}
-        <p class="muted">Lines to paste, one per client. A file in a project names the key by the variable DURABLEBROWSERS_KEY, not by its secret.</p>
       {/if}
-      {#each lines as line (line.label)}
-        <div class="copy">
-          <span class="muted label">{line.label}</span>
-          <div>
-            <pre class="mono">{line.text}</pre>
+      <div class="one">
+        <span class="muted">Secret</span>
+        <CopyLine text={made.secret} label="The secret" />
+      </div>
+      {#if made.role === 'control' && !made.app}
+        <div class="one">
+          <Segmented
+            label="Line for"
+            value={how}
+            options={[
+              { value: 'Claude Code', label: 'Claude Code' },
+              { value: 'Claude Code (HTTP)', label: 'HTTP' },
+              { value: 'Cursor', label: 'Cursor' },
+            ]}
+            onchange={(v) => (how = v)}
+          />
+          {#if line}
+            <CopyLine text={line.text} label={line.label} wrap={line.label !== 'Cursor'} />
             {#if line.note}<span class="muted note">{line.note}</span>{/if}
-          </div>
-          <button class="btn sm" onclick={() => copy(line.label, line.text)}><Icon name={copied === line.label ? 'check' : 'copy'} size={13} />{copied === line.label ? 'Copied' : 'Copy'}</button>
+          {/if}
+          <a class="more" href={routeHash({ view: 'connect' })}><Icon name="plug" size={14} />Set it up from Connect</a>
         </div>
-      {/each}
+      {/if}
     </section>
   {/if}
 
@@ -289,7 +292,7 @@
   </form>
 
   {#if keys.length === 0}
-    <Empty icon="key" title="No key in this workspace yet" small>An MCP client or an app uses one to open browsers here. Make one above; its secret is shown once.</Empty>
+    <Empty icon="key" title="No key in this workspace yet" small>An MCP client or an app uses one to open browsers here. Make one above, or <a href={routeHash({ view: 'connect' })}>set up Claude Code from Connect</a>.</Empty>
   {:else}
     <List box height="60vh">
       <table class="table">
@@ -495,32 +498,27 @@
     color: var(--live);
   }
 
-  .copy {
-    display: grid;
-    grid-template-columns: 130px 1fr max-content;
-    align-items: start;
-    gap: 10px;
+  .one {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     margin-top: 10px;
   }
 
-  .label {
-    padding-top: 7px;
+  .one > :global(.line) {
+    align-self: stretch;
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .note {
     color: var(--text-3);
     font-size: 12px;
-  }
-
-  pre {
-    margin: 0;
-    padding: 7px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    white-space: pre-wrap;
-    word-break: break-all;
-    user-select: all;
   }
 
   .act {

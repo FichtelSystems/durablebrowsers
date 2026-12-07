@@ -131,6 +131,12 @@ answers does it look at `--port`:
   browser that was killed may still hold the profile folder for up to a minute. Wait and call again;
   the daemon never starts a second browser on one profile.
 - Your own Chrome is never touched: the daemon starts browsers of its own on its own profile folders.
+- A dev server on this machine: the browsers take a certificate on `localhost`, `*.localhost`,
+  `127.0.0.1` and `[::1]` that is self-signed or otherwise untrusted, so `https://localhost:8443` opens;
+  every other site keeps its certificate checks. An address given without a scheme opens as `http://`
+  when its host is this machine, an IP address or a private name (one word, `.local`, `.internal`,
+  `.lan`, `.home.arpa`), as Chrome's address bar does, and as `https://` otherwise: `localhost:3000` is
+  `http://localhost:3000`. The workspace's address rules still decide whether such a host opens at all.
 
 ## How fast this machine is
 

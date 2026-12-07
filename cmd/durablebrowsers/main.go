@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/FichtelSystems/durablebrowsers/internal/api"
 	"github.com/FichtelSystems/durablebrowsers/internal/chrome"
+	"github.com/FichtelSystems/durablebrowsers/internal/connect"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
 	"github.com/FichtelSystems/durablebrowsers/internal/mcpserver"
@@ -56,6 +58,14 @@ var usage = `durablebrowsers ` + Version + `: browsers for your agents, kept ali
                                             stops (sessions with a profile sleep), the binaries are
                                             swapped, the new daemon starts; the old binary and the
                                             database come back when it does not answer
+  durablebrowsers connect                   where Claude Code can be set up (Windows, each WSL distro)
+                                            and what each has
+  durablebrowsers connect claude [--wsl DISTRO] [--workspace W] [--tools core|full|NAMES] [--no-skill] [--replace]
+                                            set Claude Code up there: a key in a file, the line of
+                                            durablebrowsers, the skill, then a check
+  durablebrowsers connect check|remove [--wsl DISTRO]
+  durablebrowsers connect line [--wsl DISTRO] [--workspace W]
+                                            a key in a file and the one line to run there by hand
   durablebrowsers key create --name NAME [--workspace default] [--client LABEL]
                              [--role control|view] [--expires 30d|DATE] [--default-profile NAME]
                              [--key-file PATH]
@@ -140,6 +150,8 @@ func main() {
 		err = uninstallCommand(os.Args[2:])
 	case "key":
 		err = keyCommand(os.Args[2:], os.Stdout)
+	case "connect":
+		err = connectCommand(os.Args[2:], os.Stdout)
 	case "session":
 		err = sessionCommand(os.Args[2:], os.Stdout)
 	case "profile":
@@ -290,6 +302,11 @@ func serve(args []string) error {
 	}
 
 	srv := &api.Server{Store: st, Owner: owner, Page: web.Handler(), Embed: web.EmbedPage(), Version: Version, Log: log, DataDir: c.data}
+	if exe, err := os.Executable(); err == nil {
+		home, _ := os.UserHomeDir()
+		srv.Connect = connect.New(connect.Config{System: connect.OS(), Windows: runtime.GOOS == "windows", Exe: exe,
+			DataDir: c.data, DefaultDataDir: filepath.Join(home, ".durablebrowsers")})
+	}
 	srv.Browser = func() (string, string) {
 		p, err := chrome.Find()
 		if err != nil {
