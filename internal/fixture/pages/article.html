@@ -1,0 +1,28 @@
+<!doctype html><title>Article</title>
+<header>
+<p>The Fixture Gazette</p>
+<nav aria-label="Sections"><ul><li><a href="/">Front page</a></li><li><a href="/list">Archive</a></li><li><a href="/login">Subscribe</a></li></ul></nav>
+</header>
+<article>
+<h1>Why builds are slow</h1>
+<p>A build is <strong>slow</strong> when it does the same work twice. Read <a href="/list/1">the first item</a> for the long version; the short one follows.</p>
+<h2>What to measure</h2>
+<ul>
+<li>wall time</li>
+<li>cache hits<ul><li>local</li><li>remote</li></ul></li>
+</ul>
+<ol>
+<li>measure</li>
+<li>change one thing</li>
+</ol>
+<table>
+<thead><tr><th>Step</th><th>Seconds</th></tr></thead>
+<tbody><tr><td>compile</td><td>41</td></tr><tr><td>test</td><td>112</td></tr></tbody>
+</table>
+<h2>Try it</h2>
+<pre><code>go build ./...
+go test -race ./...</code></pre>
+<p>Pass <code>-count=1</code> to skip the test cache.</p>
+</article>
+<aside><h2>Advertisement</h2><p>Buy a faster disk today.</p></aside>
+<footer><p>Copyright the Fixture Gazette</p><a href="/help">Contact</a></footer>

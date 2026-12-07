@@ -1,0 +1,33 @@
+<!doctype html><title>App: Home</title>
+<main>
+<nav>
+<a href="/spa" data-route>Home</a>
+<a href="/spa/about" data-route>About</a>
+<a href="/spa/settings" data-route>Settings</a>
+</nav>
+<h1 id="view">Home</h1>
+<p id="text">Welcome to the app.</p>
+</main>
+<script>
+// The routes change the address with pushState and never load a page.
+const views = {
+  "/spa": ["Home", "Welcome to the app."],
+  "/spa/about": ["About", "This app never reloads."],
+  "/spa/settings": ["Settings", "Nothing to set."],
+};
+function show(path) {
+  const [name, text] = views[path] || ["Not found", "No such route."];
+  document.title = "App: " + name;
+  document.getElementById("view").textContent = name;
+  document.getElementById("text").textContent = text;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-route]");
+  if (!a) return;
+  e.preventDefault();
+  history.pushState({}, "", a.getAttribute("href"));
+  show(location.pathname);
+});
+addEventListener("popstate", () => show(location.pathname));
+show(location.pathname);
+</script>

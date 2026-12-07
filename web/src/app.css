@@ -1,0 +1,332 @@
+/* durablebrowsers' look: a browser's chrome around many browsers. Dark first, dense, calm. A neutral grey scale;
+   colour only for the state of a session: green is live, amber is starting (and what waits for the owner), blue
+   sleeps (hibernated), red failed, grey is over. The pictures of the pages are the only loud thing on the screen.
+
+   A light theme is a choice the owner makes (components/theme.ts sets data-theme on <html> and remembers it); the
+   tokens below are the only place a colour is written. A view writes none: it uses the tokens, the classes below
+   (.btn, .field, .chip, .card, .mono, .muted, .ellipsis, .table) and the components in components/ (Page, PageHead,
+   List, StateDot, Switch, Spinner, Note, Icon, Mark, Segmented, Empty, Meter). */
+:root {
+  color-scheme: dark;
+  --bg: #0b0c0e;
+  --surface: #111316;
+  --surface-2: #171a1e;
+  --surface-3: #1f2227;
+  --rail: #0e1013;
+  --border: #1f2328;
+  --border-strong: #2d3239;
+  --text: #e8eaed;
+  --text-2: #a4aab3;
+  --text-3: #6d747e;
+  --accent: #e8eaed;
+  --on-accent: #0b0c0e;
+  --focus: #8b929c;
+  --hover-accent: #ffffff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+  --backdrop: rgb(4 5 6 / 0.6);
+
+  /* The app's mark: a dark tile in both themes. */
+  --mark-bg: #15171a;
+  --mark-fg: #eef0f2;
+  --mark-back: #6b727c;
+
+  --live: #3ecf8e;
+  --starting: #f0b049;
+  --hibernated: #6ea8fe;
+  --failed: #f2685f;
+  --closed: #6b717a;
+  /* The agent acting: its cursor and the outline of what it is about to touch. */
+  --agent: #c39bff;
+
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 12px;
+  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menlo, 'Liberation Mono', monospace;
+  --rail-w: 232px;
+  --ctl: 30px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f6f7;
+  --surface: #ffffff;
+  --surface-2: #f1f2f4;
+  --surface-3: #e6e8eb;
+  --rail: #eef0f2;
+  --border: #e1e4e8;
+  --border-strong: #c9ced4;
+  --text: #16181b;
+  --text-2: #4a5059;
+  --text-3: #767d87;
+  --accent: #16181b;
+  --on-accent: #f5f6f7;
+  --hover-accent: #33383f;
+  --focus: #5b626b;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.06);
+  --shadow-lg: 0 16px 48px rgb(16 24 40 / 0.16), 0 2px 6px rgb(16 24 40 / 0.08);
+  --backdrop: rgb(20 22 26 / 0.28);
+
+  --live: #178a55;
+  --starting: #b36f00;
+  --hibernated: #2f6fd6;
+  --failed: #c93b32;
+  --closed: #8b9199;
+  --agent: #7a3fd0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 var(--font);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--hibernated) 35%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A small heading in capitals: a section of a view, the columns of a list, a group of the rail. */
+.caps {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ctl);
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.1s,
+    border-color 0.1s,
+    color 0.1s;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--focus);
+  background: var(--surface-3);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: var(--hover-accent);
+  background: var(--hover-accent);
+}
+
+.btn.danger {
+  color: var(--failed);
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--failed) 60%, transparent);
+  background: color-mix(in srgb, var(--failed) 12%, transparent);
+}
+
+/* A button that is only its words (and icon) until the pointer is on it. */
+.btn.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--text-2);
+}
+
+.btn.quiet:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.btn.sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* A square button holding an icon only; it carries an aria-label and a title. */
+.btn.icon {
+  width: var(--ctl);
+  padding: 0;
+}
+
+.btn.icon.sm {
+  width: 26px;
+}
+
+.field {
+  height: var(--ctl);
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  transition:
+    border-color 0.1s,
+    box-shadow 0.1s;
+}
+
+.field:hover:not(:disabled) {
+  border-color: var(--focus);
+}
+
+.field:focus {
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent);
+}
+
+.field:disabled {
+  opacity: 0.55;
+}
+
+.field::placeholder {
+  color: var(--text-3);
+}
+
+select.field {
+  padding-right: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* A framed block of a view: settings groups, forms that make something, panels. */
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--text-3);
+  font: 10.5px var(--mono);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table tbody tr:hover td {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}

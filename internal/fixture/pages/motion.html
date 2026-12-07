@@ -1,0 +1,21 @@
+<!doctype html><title>Motion</title>
+<style>
+@keyframes grow { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: none; } }
+#items { display: none; transition: background-color 2s; }
+#items.open { display: block; animation: grow 2s ease-out; background-color: #def; }
+</style>
+<main>
+<h1>A menu that opens with an animation</h1>
+<button id="toggle" aria-expanded="false" aria-controls="items">Open menu</button>
+<ul id="items" role="menu">
+  <li role="none"><button role="menuitem">New</button></li>
+  <li role="none"><button role="menuitem">Open</button></li>
+</ul>
+</main>
+<script>
+const toggle = document.getElementById("toggle");
+toggle.onclick = () => {
+  const on = document.getElementById("items").classList.toggle("open");
+  toggle.setAttribute("aria-expanded", on);
+};
+</script>

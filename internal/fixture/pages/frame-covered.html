@@ -1,0 +1,18 @@
+<!doctype html><title>Frame under a notice</title>
+<style>
+#notice { position: absolute; left: 0; top: 0; width: 700px; height: 600px; background: rgba(255, 255, 200, .6); }
+#hide { position: absolute; top: 620px; left: 10px; }
+</style>
+<main>
+<h1>A frame of another site under a notice</h1>
+<iframe title="Contact form" width="600" height="300"></iframe>
+</main>
+<div id="notice" role="dialog" aria-label="Notice"></div>
+<button id="hide">Hide notice</button>
+<script>
+// Another site: Chrome runs the frame in a process of its own, and a check
+// in it alone would not see the notice of its parent.
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+document.querySelector('iframe').src = location.protocol + '//' + other + ':' + location.port + '/frame/inner'
+document.getElementById('hide').onclick = () => document.getElementById('notice').remove()
+</script>

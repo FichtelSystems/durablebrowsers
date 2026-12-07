@@ -1,0 +1,24 @@
+<!doctype html><title>Script motion</title>
+<style>
+#track { position: relative; height: 80px; margin-top: 24px; background: #eee; }
+#box { position: absolute; top: 10px; left: 0; width: 60px; height: 60px; background: #c33; }
+</style>
+<main>
+<h1>Motion that a script draws</h1>
+<button id="go">Start</button>
+<div id="track"><div id="box" role="img" aria-label="Box"></div></div>
+</main>
+<script>
+// No CSS animation: a script moves the box in 800 ms by the page's clock, one
+// frame at a time. Only a clock held by the daemon can step it.
+document.getElementById("go").onclick = () => {
+  const box = document.getElementById("box")
+  const t0 = performance.now()
+  const frame = () => {
+    const x = Math.min((performance.now() - t0) / 800, 1)
+    box.style.left = x * 700 + "px"
+    if (x < 1) requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+}
+</script>

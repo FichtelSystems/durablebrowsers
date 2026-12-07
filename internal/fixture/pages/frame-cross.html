@@ -1,0 +1,11 @@
+<!doctype html><title>Frame across sites</title>
+<main>
+<h1>Page with a frame of another site</h1>
+<iframe title="Contact form" width="600" height="300"></iframe>
+</main>
+<script>
+// The frame comes from this machine's other name: another site, so Chrome
+// runs it in a process of its own.
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+document.querySelector('iframe').src = location.protocol + '//' + other + ':' + location.port + '/frame/inner'
+</script>

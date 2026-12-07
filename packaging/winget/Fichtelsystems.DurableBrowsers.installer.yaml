@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Fichtelsystems.DurableBrowsers
+PackageVersion: @VERSION@
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: durablebrowsers.exe
+    PortableCommandAlias: durablebrowsers
+Installers:
+  - Architecture: x64
+    InstallerUrl: @URL@
+    InstallerSha256: @SHA256@
+ReleaseDate: @DATE@
+ManifestType: installer
+ManifestVersion: 1.6.0

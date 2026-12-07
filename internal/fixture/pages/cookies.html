@@ -1,0 +1,18 @@
+<!doctype html><title>Cookies</title>
+<style>
+#banner { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: flex-end; justify-content: center; }
+#banner div { background: #fff; padding: 2em; margin-bottom: 2em; }
+</style>
+<main>
+<h1>Shop</h1>
+<button id="buy">Buy</button>
+<p id="status" role="status">Nothing bought.</p>
+</main>
+<div id="banner" role="dialog" aria-label="Cookies">
+  <div><p>We use cookies.</p><button id="accept">Accept</button></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("buy").onclick = () => ($("status").textContent = "Bought.");
+$("accept").onclick = () => $("banner").remove();
+</script>

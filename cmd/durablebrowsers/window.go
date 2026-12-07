@@ -1,0 +1,354 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	windowFile = "window.json"
+	// windowLock is held by the one window of a data folder while it is open.
+	windowLock = "window.lock"
+	// webViewFolder is WebView2's own folder: its cache and the page's storage, which holds the window's
+	// login.
+	webViewFolder = "webview2"
+	// windowLogFile is where the window's own lines and the standard error of WebView2's processes go:
+	// Chromium writes its log lines there, which do not belong in a message box.
+	windowLogFile = "window.log"
+)
+
+const (
+	minWindowWidth, minWindowHeight = 480, 360
+	maxWindowSide                   = 32768
+)
+
+type placement struct {
+	Left      int32 `json:"left"`
+	Top       int32 `json:"top"`
+	Right     int32 `json:"right"`
+	Bottom    int32 `json:"bottom"`
+	Maximized bool  `json:"maximized"`
+}
+
+func (p placement) valid() bool {
+	w, h := int64(p.Right)-int64(p.Left), int64(p.Bottom)-int64(p.Top)
+	return w >= minWindowWidth && h >= minWindowHeight && w <= maxWindowSide && h <= maxWindowSide
+}
+
+func loadPlacement(data string) placement {
+	raw, err := os.ReadFile(filepath.Join(data, windowFile))
+	if err != nil {
+		return placement{}
+	}
+	var p placement
+	if json.Unmarshal(raw, &p) != nil || !p.valid() {
+		return placement{}
+	}
+	return p
+}
+
+// A file half written by a window that was killed must not stay: it is written aside and renamed.
+func savePlacement(data string, p placement) error {
+	if !p.valid() {
+		return nil
+	}
+	raw, _ := json.MarshalIndent(p, "", "  ")
+	tmp := filepath.Join(data, windowFile+".tmp")
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(data, windowFile))
+}
+
+type windowConfig struct {
+	origin    string
+	profile   string
+	logFile   string
+	title     string
+	class     string
+	placement placement
+
+	// It is made only when the daemon of the data folder proves, now, that it answers on origin; an error
+	// otherwise, and nothing was sent.
+	signIn func() (string, error)
+	// The window asks it at every navigation of the page and its frames, so that it never loads a page
+	// that a stranger on the daemon's port serves.
+	allow func(address string) bool
+	// fallback opens the page as `open` does: for a WebView2 that fails before the window shows the page.
+	fallback func() error
+	// closed keeps the window's place (unless it is the zero placement) and ends the window's logins.
+	closed func(placement)
+}
+
+type windowParts struct {
+	startDaemon func(c common) error
+	waitFor     time.Duration
+	// startTray starts the tray of the data folder unless one runs (for --with-tray, the Start menu's
+	// entry), and lets it go.
+	startTray func(c common) error
+	// webView is the installed WebView2 runtime's version, "" when there is none (and always "" where
+	// there is no WebView2).
+	webView func() string
+	raise   func(class string) bool
+	show    func(windowConfig) (placement, error)
+	open    opener
+}
+
+func systemWindow() windowParts {
+	return windowParts{
+		startDaemon: spawnDaemon,
+		waitFor:     30 * time.Second,
+		startTray:   startTrayUnlessRuns,
+		webView:     webViewVersion,
+		raise:       raiseWindow,
+		show:        showWindow,
+		open:        systemOpener(),
+	}
+}
+
+func window(args []string) error {
+	return windowWith(args, systemWindow(), os.Stdout, os.Stderr)
+}
+
+// The window is a process of its own: the daemon does not start it (its job object would end the
+// window with it), and a daemon the window starts outlives it.
+func windowWith(args []string, parts windowParts, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("window", flag.ExitOnError)
+	var c common
+	c.add(fs)
+	withTray := fs.Bool("with-tray", false, "also start the tray unless it runs (the Start menu's entry)")
+	_ = fs.Parse(args)
+	var err error
+	if c.data, err = filepath.Abs(c.data); err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	b := &bridge{common: c, waitFor: parts.waitFor, startDaemon: parts.startDaemon}
+	base, err := b.ensureDaemon(ctx)
+	stop()
+	if err != nil {
+		return err
+	}
+	if *withTray {
+		// After the daemon answers, so that the tray finds it and starts none.
+		if err := parts.startTray(c); err != nil {
+			fmt.Fprintln(stderr, "durablebrowsers: the tray did not start:", err)
+		}
+	}
+
+	fallback := func(why string) error {
+		fmt.Fprintln(stderr, why+": the page opens in the program that opens http addresses instead.")
+		return openWith([]string{"--data", c.data}, parts.open, stdout, stderr)
+	}
+	if parts.webView() == "" {
+		return fallback("WebView2 is not installed")
+	}
+
+	port, _ := strconv.Atoi(base[strings.LastIndex(base, ":")+1:])
+	cfg := windowConfig{
+		origin:   base,
+		profile:  filepath.Join(c.data, webViewFolder),
+		logFile:  filepath.Join(c.data, windowLogFile),
+		title:    "durablebrowsers",
+		class:    "durablebrowsers.window." + strconv.Itoa(port),
+		fallback: func() error { return fallback("WebView2 did not start") },
+	}
+	if port != 4330 {
+		cfg.title += " (port " + strconv.Itoa(port) + ")"
+	}
+	release, err := lockWindow(c.data)
+	if err != nil {
+		if errors.Is(err, errWindowOpen) && parts.raise(cfg.class) {
+			return nil
+		}
+		return err
+	}
+	defer release()
+
+	endWindowLogins(c, stderr, "of an earlier window")
+	cfg.signIn = func() (string, error) { return windowTicket(c, base) }
+	cfg.allow = func(address string) bool { return sameOrigin(address, base) && provesAt(c, base) == nil }
+	var once sync.Once
+	cfg.closed = func(p placement) {
+		once.Do(func() {
+			if err := savePlacement(c.data, p); err != nil {
+				fmt.Fprintln(stderr, "durablebrowsers: the window's place was not kept:", err)
+			}
+			endWindowLogins(c, stderr, "of the window")
+		})
+	}
+	cfg.placement = loadPlacement(c.data)
+	last, err := parts.show(cfg)
+	cfg.closed(last)
+	return err
+}
+
+// The steps WebView2 starts in, as a failure names them.
+const (
+	stepEnvironment = "environment"
+	stepController  = "controller" // the WebView on the window's handle
+	stepStart       = "start"
+	stepResize      = "resize"
+	stepFocus       = "focus"
+	stepSettings    = "settings"
+	stepHandlers    = "handlers"
+	stepNavigation  = "navigation"
+	stepPage        = "page"
+)
+
+func hresultOf(err error) (uint32, bool) {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return uint32(errno), true
+	}
+	return 0, false
+}
+
+// webViewStep is the step a failure of the binding belongs to: the binding words its own two first
+// steps, and any other belongs to the step the window was in, current.
+func webViewStep(err error, current string) string {
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "WebView2 environment"), strings.Contains(text, "Webview2Loader"),
+		strings.Contains(text, "runtime version"), strings.Contains(text, "browser path"):
+		return stepEnvironment
+	case strings.Contains(text, "creating controller"):
+		return stepController
+	}
+	if current == "" {
+		return stepStart
+	}
+	return current
+}
+
+// webViewFailure is what a failed WebView2 says: the step, the HRESULT in hex, the user data folder
+// and where the details are.
+func webViewFailure(step string, err error, folder, logFile string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "WebView2 failed in step %q: %v", step, err)
+	if hr, ok := hresultOf(err); ok {
+		fmt.Fprintf(&b, " (HRESULT 0x%08X)", hr)
+	}
+	if folder != "" {
+		fmt.Fprintf(&b, "\nUser data folder: %s", folder)
+	}
+	if logFile != "" {
+		fmt.Fprintf(&b, "\nDetails: %s", logFile)
+	}
+	return b.String()
+}
+
+var errWindowOpen = errors.New("a window is open on this data folder already")
+
+// lockWindow makes this process the one window of a data folder until release is called or the process
+// ends.
+func lockWindow(data string) (release func(), err error) {
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(data, windowLock), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockFile(f); err != nil {
+		f.Close()
+		return nil, errWindowOpen
+	}
+	return func() { f.Close() }, nil
+}
+
+// provesAt reports whether the daemon of the data folder answers on origin and proves it holds the
+// folder's owner.token (findDaemon), now.
+func provesAt(c common, origin string) error {
+	base, err := findDaemon(c)
+	if err != nil {
+		return err
+	}
+	if base != origin {
+		return fmt.Errorf("the daemon of the data folder %s answers on %s now, not on the window's %s", c.data, base, origin)
+	}
+	return nil
+}
+
+// The owner's token stays in this process.
+func windowTicket(c common, origin string) (string, error) {
+	if err := provesAt(c, origin); err != nil {
+		return "", err
+	}
+	var t struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := ownerCall(c, http.MethodPost, "/api/v1/owner/ticket", map[string]string{"madeBy": "window"}, &t); err != nil {
+		return "", err
+	}
+	if t.Ticket == "" {
+		return "", errors.New("the daemon made no ticket for the window")
+	}
+	return pageAddress(origin, t.Ticket)
+}
+
+func endWindowLogins(c common, stderr io.Writer, what string) {
+	var list struct {
+		Logins []struct {
+			ID     string `json:"id"`
+			MadeBy string `json:"madeBy"`
+		} `json:"logins"`
+	}
+	if err := ownerCall(c, http.MethodGet, "/api/v1/owner/logins", nil, &list); err != nil {
+		fmt.Fprintf(stderr, "durablebrowsers: the logins %s stay: %v\n", what, err)
+		return
+	}
+	for _, l := range list.Logins {
+		if l.MadeBy != "window" {
+			continue
+		}
+		if err := ownerCall(c, http.MethodDelete, "/api/v1/owner/logins/"+url.PathEscape(l.ID), nil, nil); err != nil {
+			fmt.Fprintf(stderr, "durablebrowsers: the login %s %s stays: %v\n", l.ID, what, err)
+		}
+	}
+}
+
+func sameOrigin(address, origin string) bool {
+	a, err := url.Parse(address)
+	if err != nil || a.Opaque != "" || a.User != nil {
+		return false
+	}
+	o, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, o.Scheme) && strings.EqualFold(a.Hostname(), o.Hostname()) && effectivePort(a) == effectivePort(o)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	return defaultPort(u.Scheme)
+}
+
+func defaultPort(scheme string) string {
+	switch strings.ToLower(scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}

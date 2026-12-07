@@ -1,0 +1,22 @@
+<!doctype html><title>Session login</title>
+<main>
+<h1 id="who">Signed out</h1>
+<script>
+// The login is kept in sessionStorage and read as the page loads: a reload
+// without it signs out.
+const who = sessionStorage.getItem('login')
+if (who) document.getElementById('who').textContent = 'Signed in as ' + who
+</script>
+<form id="login"><label>Name <input name="name"></label> <button>Sign in</button></form>
+<script>
+document.getElementById('login').addEventListener('submit', e => {
+  e.preventDefault()
+  const name = new FormData(e.target).get('name')
+  sessionStorage.setItem('login', name)
+  document.getElementById('who').textContent = 'Signed in as ' + name
+})
+</script>
+<div style="height: 3000px"></div>
+<button type="button">Middle</button>
+<div style="height: 3000px"></div>
+</main>

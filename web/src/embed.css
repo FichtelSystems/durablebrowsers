@@ -1,0 +1,29 @@
+/* The embedded picture: the picture alone, as large as the frame lets it be. No colour here: the tokens of
+   app.css. */
+body.embed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+body.embed canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  opacity: 0;
+}
+
+body.embed canvas.shown {
+  opacity: 1;
+}
+
+body.embed #status {
+  position: absolute;
+  margin: 0;
+  font-size: 12px;
+}
+
+body.embed #status:empty {
+  display: none;
+}

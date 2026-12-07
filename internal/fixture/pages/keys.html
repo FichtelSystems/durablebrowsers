@@ -1,0 +1,25 @@
+<!doctype html><title>Keys</title>
+<main>
+<h1>Keys</h1>
+<label>Type here <input id="field"></label>
+<button id="click">Click me</button>
+<p id="out" role="status">Nothing pressed.</p>
+</main>
+<script>
+const mods = ["Control", "Alt", "Shift", "Meta"];
+const out = (s) => (document.getElementById("out").textContent = s);
+const held = (e) => mods.filter((m) => e.getModifierState(m));
+document.addEventListener("keydown", (e) => {
+  if (mods.includes(e.key)) return;
+  out("Pressed " + [...held(e), e.key === " " ? "Space" : e.key].join("+"));
+});
+const button = ["left", "middle", "right"];
+const b = document.getElementById("click");
+for (const type of ["click", "auxclick", "dblclick", "contextmenu"]) {
+  b.addEventListener(type, (e) => {
+    if (type === "contextmenu") e.preventDefault();
+    if (type === "click" && e.detail > 1) return; // the double click says it
+    out(["Clicked", type, button[e.button], ...held(e)].join(" "));
+  });
+}
+</script>

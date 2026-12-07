@@ -1,0 +1,31 @@
+<!doctype html><title>Drag</title>
+<style>
+.zone { display: inline-block; width: 200px; height: 120px; border: 2px dashed #888; margin: 1em; vertical-align: top; }
+#card { width: 120px; padding: 1em; background: #ffd; border: 1px solid #aa8; cursor: grab; }
+#tip { display: none; }
+#help:hover + #tip { display: block; }
+#log { height: 100px; overflow: auto; border: 1px solid #888; width: 300px; }
+</style>
+<main>
+<h1>Drag, hover and scroll</h1>
+<div class="zone" id="todo" role="region" aria-label="To do">
+  <div id="card" draggable="true" role="button" tabindex="0">Card</div>
+</div>
+<div class="zone" id="done" role="button" tabindex="0" aria-label="Done"></div>
+<p id="out" role="status">Nothing dragged.</p>
+<button id="help">Help</button>
+<div id="tip" role="tooltip">Opens the manual</div>
+<div id="log" role="region" aria-label="Log" tabindex="0"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+for (let i = 1; i <= 12; i++) { const p = document.createElement("p"); p.textContent = "Line " + i; $("log").append(p); }
+$("card").addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", "card"));
+$("done").addEventListener("dragover", (e) => e.preventDefault());
+$("done").addEventListener("drop", (e) => {
+  e.preventDefault();
+  if (e.dataTransfer.getData("text/plain") !== "card") return;
+  $("done").append($("card"));
+  $("out").textContent = "Card dropped on Done.";
+});
+</script>

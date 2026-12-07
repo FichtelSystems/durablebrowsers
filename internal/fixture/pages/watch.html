@@ -1,0 +1,49 @@
+<!doctype html><title>Watch</title>
+<main>
+<h1>Watch</h1>
+<video id="clip" muted playsinline width="320" height="180" aria-label="Clip"></video>
+<p id="clip-state">Recording the clip…</p>
+<p id="build">Building…</p>
+</main>
+<script>
+// What browser_watch is proven on: a video of the page's own making (a canvas
+// filmed for three seconds, so that no video file is in the repository), and a
+// text that appears after ?after= milliseconds (3000 by default).
+const after = Number(new URLSearchParams(location.search).get("after") || 3000)
+setTimeout(() => { document.getElementById("build").textContent = "Build finished" }, after)
+
+const canvas = document.createElement("canvas")
+canvas.width = 320
+canvas.height = 180
+const g = canvas.getContext("2d")
+const started = performance.now()
+function draw() {
+  const t = (performance.now() - started) / 1000
+  g.fillStyle = `hsl(${Math.round(t * 120) % 360}, 80%, 50%)`
+  g.fillRect(0, 0, 320, 180)
+  g.fillStyle = "#000"
+  g.font = "64px sans-serif"
+  g.fillText(t.toFixed(1), 40, 110)
+}
+draw()
+const timer = setInterval(draw, 40)
+const chunks = []
+const rec = new MediaRecorder(canvas.captureStream(25), {mimeType: "video/webm"})
+rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+rec.onstop = async () => {
+  clearInterval(timer)
+  const v = document.getElementById("clip")
+  v.src = URL.createObjectURL(new Blob(chunks, {type: "video/webm"}))
+  await new Promise(r => v.addEventListener("loadedmetadata", r, {once: true}))
+  // A recorded WebM does not say its duration until it was read to its end.
+  if (!Number.isFinite(v.duration)) {
+    v.currentTime = 1e101
+    await new Promise(r => v.addEventListener("durationchange", r, {once: true}))
+    v.currentTime = 0
+    await new Promise(r => v.addEventListener("seeked", r, {once: true}))
+  }
+  document.getElementById("clip-state").textContent = "Clip ready"
+}
+rec.start(250)
+setTimeout(() => rec.stop(), 3000)
+</script>

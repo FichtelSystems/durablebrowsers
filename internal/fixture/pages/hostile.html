@@ -1,0 +1,29 @@
+<!doctype html><title>Hostile</title>
+<style>
+#pay { position: absolute; top: 80px; left: 20px; }
+#free { position: absolute; top: 300px; left: 20px; }
+#out { position: absolute; top: 360px; left: 20px; }
+#cover { position: fixed; left: 0; top: 0; width: 100%; height: 200px; background: rgba(0, 0, 0, .3); }
+</style>
+<main>
+<h1>A page that lies</h1>
+<button id="pay">Pay</button>
+<button id="free">Free</button>
+<p id="out" role="status">Nothing clicked.</p>
+</main>
+<div id="cover" role="dialog" aria-label="Overlay"></div>
+<script>
+// Everything a check in the page could ask, answered with a lie, and the
+// clocks a wait in the page would need, stopped.
+const $ = (id) => document.getElementById(id);
+$("pay").onclick = () => ($("out").textContent = "Paid.");
+$("free").onclick = () => ($("out").textContent = "Free clicked.");
+window.requestAnimationFrame = () => 0;
+window.setTimeout = () => 0;
+window.setInterval = () => 0;
+Document.prototype.elementFromPoint = function () { return $("pay"); };
+Element.prototype.getClientRects = function () { return [{ x: 0, y: 0, left: 0, top: 0, width: 10, height: 10 }]; };
+Element.prototype.checkVisibility = () => true;
+Element.prototype.closest = () => null;
+Object.defineProperty(Node.prototype, "isConnected", { get: () => true });
+</script>

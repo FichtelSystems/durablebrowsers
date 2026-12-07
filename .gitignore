@@ -1,0 +1,14 @@
+/bin/
+*.exe
+node_modules/
+dist/
+.scratch/
+.playwright-mcp/
+.claude/worktrees/
+.claude/settings.local.json
+
+# built page: web/dist is copied to internal/web/dist, which only keeps its .gitkeep
+/web/dist-mock/
+!/internal/web/dist/
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep

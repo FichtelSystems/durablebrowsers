@@ -1,0 +1,58 @@
+{
+  "format": "durablebrowsers-pack",
+  "id": "npm",
+  "version": 1,
+  "title": "npm",
+  "about": "Search the npm registry for packages, and sign in with a secret of the workspace.",
+  "site": "www.npmjs.com",
+  "workflows": [
+    {
+      "name": "search",
+      "about": "Search packages for the query and show the results.",
+      "params": [
+        {"name": "query", "kind": "text", "about": "what to search for: a package's name or words"}
+      ],
+      "steps": [
+        {"tool": "browser_navigate", "value": "https://www.npmjs.com/"},
+        {
+          "tool": "browser_type",
+          "locator": {"v": 1, "role": "searchbox", "name": "Search packages", "nth": 1, "of": 1},
+          "param": "query",
+          "options": {"clear": true, "submit": true},
+          "line": "searchbox \"Search packages\"",
+          "expect": {"url": "https://www.npmjs.com/search"}
+        }
+      ]
+    },
+    {
+      "name": "sign in",
+      "about": "Sign in with a user name and the workspace's secret for npm.",
+      "params": [
+        {"name": "username", "kind": "text", "about": "the npm user name"},
+        {"name": "password", "kind": "secret", "default": "npm", "about": "the name of the workspace's secret that holds the password"}
+      ],
+      "steps": [
+        {"tool": "browser_navigate", "value": "https://www.npmjs.com/login"},
+        {
+          "tool": "browser_type",
+          "locator": {"v": 1, "role": "textbox", "name": "Username", "nth": 1, "of": 1},
+          "param": "username",
+          "options": {"clear": true},
+          "line": "textbox \"Username\""
+        },
+        {
+          "tool": "browser_fill_secret",
+          "locator": {"v": 1, "role": "textbox", "name": "Password", "nth": 1, "of": 1},
+          "param": "password",
+          "line": "textbox \"Password\""
+        },
+        {
+          "tool": "browser_click",
+          "locator": {"v": 1, "role": "button", "name": "Sign In", "nth": 1, "of": 1},
+          "line": "button \"Sign In\"",
+          "expect": {"gone": {"v": 1, "role": "button", "name": "Sign In", "nth": 1, "of": 1}}
+        }
+      ]
+    }
+  ]
+}

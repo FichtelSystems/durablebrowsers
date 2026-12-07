@@ -1,0 +1,16 @@
+<!doctype html><title>Slide</title>
+<style>
+@keyframes slide { from { transform: translateX(-900px); } to { transform: none; } }
+#catch { margin-left: 600px; animation: slide 1.5s linear .2s backwards; }
+</style>
+<main>
+<h1>A button that slides in</h1>
+<button id="catch">Catch me</button>
+<p id="status" role="status">Not caught.</p>
+</main>
+<script>
+const b = document.getElementById("catch");
+b.onclick = () => {
+  document.getElementById("status").textContent = b.getAnimations().length ? "Caught while it moved." : "Caught at rest.";
+};
+</script>

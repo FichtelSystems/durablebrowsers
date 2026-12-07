@@ -1,0 +1,19 @@
+<!doctype html><title>Devtools</title>
+<main>
+<h1>Devtools</h1>
+<button id="go">Go</button>
+<p id="out">Nothing ran.</p>
+</main>
+<script>
+// What a developer looks at: a value to read, and on a click a console error,
+// a message with an object, a request that is answered 404, one that is
+// answered 200, and an error nothing catches.
+window.answer = 42
+document.getElementById("go").addEventListener("click", () => {
+  console.error("order failed: code 7")
+  console.log("clicked", {n: 1, name: "go"})
+  fetch("/devtools/missing")
+  fetch("/devtools/data").then(r => r.text()).then(t => { document.getElementById("out").textContent = "Ran: " + t })
+  setTimeout(() => { throw new Error("boom from a timer") }, 0)
+})
+</script>

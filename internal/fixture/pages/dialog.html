@@ -1,0 +1,22 @@
+<!doctype html><title>Dialog</title>
+<main>
+<h1>Dialogs</h1>
+<button id="show">Open dialog</button>
+<button id="alert">Show alert</button>
+<button id="confirm">Ask to confirm</button>
+<p id="status" role="status">Nothing asked yet.</p>
+<dialog id="d" aria-labelledby="dt">
+  <h2 id="dt">Delete the file?</h2>
+  <button id="yes">Yes, delete</button>
+  <button id="no">Keep it</button>
+</dialog>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const say = (s) => ($("status").textContent = s);
+$("show").onclick = () => $("d").showModal();
+$("yes").onclick = () => { $("d").close(); say("Deleted."); };
+$("no").onclick = () => { $("d").close(); say("Kept."); };
+$("alert").onclick = () => { window.alert("Heads up"); say("Alert closed."); };
+$("confirm").onclick = () => say(window.confirm("Sure?") ? "Confirmed." : "Declined.");
+</script>

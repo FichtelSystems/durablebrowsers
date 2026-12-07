@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Fichtelsystems.DurableBrowsers
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Fichtelsystems
+PackageName: durablebrowsers
+ShortDescription: A host of browsers for agents that outlive their client, with logins kept, watched live.
+Moniker: durablebrowsers
+Tags:
+  - browser
+  - agents
+  - mcp
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

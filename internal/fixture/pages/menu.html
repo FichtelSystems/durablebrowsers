@@ -1,0 +1,20 @@
+<!doctype html><title>Menu</title>
+<style>
+#items { visibility: hidden; opacity: 0; transition: opacity .3s, visibility .3s; }
+#items.open { visibility: visible; opacity: 1; }
+</style>
+<main>
+<h1>Menu</h1>
+<button id="toggle" aria-expanded="false" aria-controls="items">Options</button>
+<ul id="items" role="menu">
+  <li role="none"><a role="menuitem" href="/menu/profile">Profile</a></li>
+  <li role="none"><a role="menuitem" href="/menu/billing">Billing</a></li>
+</ul>
+</main>
+<script>
+const toggle = document.getElementById("toggle");
+toggle.onclick = () => {
+  const on = document.getElementById("items").classList.toggle("open");
+  toggle.setAttribute("aria-expanded", on);
+};
+</script>

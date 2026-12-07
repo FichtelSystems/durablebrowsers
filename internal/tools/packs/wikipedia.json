@@ -1,0 +1,28 @@
+{
+  "format": "durablebrowsers-pack",
+  "id": "wikipedia",
+  "version": 1,
+  "title": "Wikipedia",
+  "about": "Search the English Wikipedia from its main page.",
+  "site": "en.wikipedia.org",
+  "workflows": [
+    {
+      "name": "search",
+      "about": "Search for the query: an article whose title it is, else the list of results.",
+      "params": [
+        {"name": "query", "kind": "text", "about": "what to search for"}
+      ],
+      "steps": [
+        {"tool": "browser_navigate", "value": "https://en.wikipedia.org/wiki/Main_Page"},
+        {
+          "tool": "browser_type",
+          "locator": {"v": 1, "role": "searchbox", "name": "Search Wikipedia", "nth": 1, "of": 1},
+          "param": "query",
+          "options": {"clear": true, "submit": true},
+          "line": "searchbox \"Search Wikipedia\"",
+          "expect": {"url": "https://en.wikipedia.org/"}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+<!doctype html><title>Form</title>
+<main>
+<h1>Order</h1>
+<form id="f">
+  <label>Name <input name="name"></label>
+  <label>Email <input name="email" type="email"></label>
+  <label>Message <textarea name="message"></textarea></label>
+  <label><input name="subscribe" type="checkbox"> Subscribe</label>
+  <label>Country <select name="country">
+    <option value="">Choose</option><option value="de">Germany</option><option value="fr">France</option><option value="it">Italy</option>
+  </select></label>
+  <label>Colours <select name="colours" multiple>
+    <option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option>
+  </select></label>
+  <label>Arrival <input name="arrival" type="date"></label>
+  <label>Coupon <input name="coupon" disabled></label>
+  <button type="button" id="send">Send</button>
+</form>
+<p id="out" role="status">Nothing sent.</p>
+</main>
+<script>
+document.getElementById("send").onclick = () => {
+  const d = new FormData(document.getElementById("f"));
+  const parts = [];
+  for (const k of ["name", "email", "message", "subscribe", "country", "colours", "arrival"]) parts.push(k + "=" + d.getAll(k).join(","));
+  document.getElementById("out").textContent = "Sent: " + parts.join("; ");
+};
+</script>
