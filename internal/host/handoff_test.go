@@ -40,6 +40,28 @@ func answer(t *testing.T, got <-chan string) string {
 	}
 }
 
+// A hand-off asks the owner to act in the page, so a session on Agent opens to Both; You stays You.
+func TestHandoffGivesTheOwnerHands(t *testing.T) {
+	b := setup(t, 4)
+	x := b.open("a", "gitlab")
+	if c := b.h.Control(x.ID); c != host.ControlAgent {
+		t.Fatalf("before the hand-off: %q", c)
+	}
+	b.raise(x.ID, "a code")
+	if c := b.h.Control(x.ID); c != host.ControlBoth {
+		t.Errorf("after the hand-off: %q, want both", c)
+	}
+
+	y := b.open("b", "docs")
+	if err := b.h.SetControl(host.Everywhere(), y.ID, host.ControlYou); err != nil {
+		t.Fatal(err)
+	}
+	b.raise(y.ID, "a code")
+	if c := b.h.Control(y.ID); c != host.ControlYou {
+		t.Errorf("a session on You after the hand-off: %q", c)
+	}
+}
+
 func TestHandoffIsRaisedOnceAndCut(t *testing.T) {
 	b := setup(t, 4)
 	x := b.open("a", "gitlab")

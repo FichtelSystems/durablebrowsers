@@ -2,7 +2,7 @@
   // A key made here is held in this component's memory until the flow is left, and nowhere else.
   import { onMount } from 'svelte';
   import { ApiError, type Client } from '../lib/client';
-  import { flows, replaceTarget, sshCommands, type Flow } from '../lib/connect';
+  import { daemonBase, flows, replaceTarget, sshCommands, type Flow } from '../lib/connect';
   import { KEY_ENV, pasteLines } from '../lib/paste';
   import type { ConnectTarget, Workspace } from '../lib/types';
   import { routeHash } from '../lib/view';
@@ -62,8 +62,8 @@
 
   const sshName = 'Claude Code over SSH';
   const cursorName = 'Cursor';
-  const ssh = $derived(sshCommands({ origin: location.origin, label: 'claude-code-ssh', user: sshUser.trim() || undefined }));
-  const cursor = $derived(secret ? (pasteLines({ origin: location.origin, name: cursorName, secret }).find((l) => l.label === 'Cursor')?.text ?? '') : '');
+  const ssh = $derived(sshCommands({ origin: daemonBase(location.origin), label: 'claude-code-ssh', user: sshUser.trim() || undefined }));
+  const cursor = $derived(secret ? (pasteLines({ origin: daemonBase(location.origin), name: cursorName, secret }).find((l) => l.label === 'Cursor')?.text ?? '') : '');
 </script>
 
 {#snippet keyButton(name: string)}

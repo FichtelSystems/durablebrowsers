@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Session } from './types';
 import {
+  arrive,
+  autoKind,
+  choiceOf,
   clearPane,
   defaultLayout,
+  leave,
+  withChoice,
   focusPane,
   isTyping,
   keyAction,
-  layoutItem,
-  loadLayout,
   maxPanes,
   paneOf,
   parseLayout,
-  saveLayout,
   sessionLabel,
   show,
   shownPanes,
@@ -27,21 +29,17 @@ const session = (id: string, createdAt = 1, extra: Partial<Session> = {}): Sessi
   ...extra,
 });
 
-const four = () => defaultLayout(['s_1', 's_2', 's_3', 's_4']);
-
-function memory() {
-  const m = new Map<string, string>();
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
-}
+const four = () => withKind(defaultLayout(['s_1', 's_2', 's_3', 's_4']), '4');
 
 describe('the layout a workspace starts with', () => {
-  it('has a pane per session, up to four', () => {
+  it('is Auto: a pane per session', () => {
     expect(defaultLayout([]).kind).toBe('1');
     expect(defaultLayout(['s_1']).kind).toBe('1');
     expect(defaultLayout(['s_1', 's_2']).kind).toBe('2');
     expect(defaultLayout(['s_1', 's_2', 's_3']).kind).toBe('3');
     const l = defaultLayout(['s_1', 's_2', 's_3', 's_4', 's_5', 's_6']);
-    expect(l.kind).toBe('4');
+    expect(l.kind).toBe('6');
+    expect(choiceOf(l)).toBe('auto');
     expect(l.panes).toHaveLength(maxPanes);
     expect(l.panes.slice(0, 6)).toEqual(['s_1', 's_2', 's_3', 's_4', 's_5', 's_6']);
     expect(l.focus).toBe(0);
@@ -110,13 +108,9 @@ describe('panes', () => {
 });
 
 describe('a stored layout', () => {
-  it('survives a reload', () => {
-    const store = memory();
+  it('survives a start of the daemon: it is the JSON the daemon keeps', () => {
     const l: Layout = show(withKind(four(), '6'), 's_7', 5);
-    saveLayout(store, 'ws_a', l);
-    expect(store.m.has(layoutItem('ws_a'))).toBe(true);
-    expect(loadLayout(store, 'ws_a')).toEqual(l);
-    expect(loadLayout(store, 'ws_b')).toBeNull();
+    expect(parseLayout(JSON.stringify(l))).toEqual(l);
   });
 
   it('is refused when it is not one', () => {
@@ -130,17 +124,84 @@ describe('a stored layout', () => {
     expect(l).toEqual({ kind: '2', panes: ['s_1', null, 's_2', ...Array(6).fill(null)], focus: 1 });
   });
 
-  it('survives a store that throws', () => {
-    const broken = {
-      getItem: () => {
-        throw new Error('no');
-      },
-      setItem: () => {
-        throw new Error('no');
-      },
-    };
-    expect(loadLayout(broken, 'ws_a')).toBeNull();
-    expect(() => saveLayout(broken, 'ws_a', four())).not.toThrow();
+});
+
+describe('a session that starts', () => {
+  const ids = (l: Layout) => l.panes.slice(0, Number(l.kind));
+  const present = (...xs: string[]) => new Set(xs);
+
+  it('goes into the first free pane of a fixed layout, and the focus stays', () => {
+    const l = focusPane(clearPane(four(), 1), 3);
+    const n = arrive(l, 's_new', present('s_1', 's_3', 's_4', 's_new'));
+    expect(ids(n)).toEqual(['s_1', 's_new', 's_3', 's_4']);
+    expect(n.focus).toBe(3);
+    expect(n.kind).toBe('4');
+  });
+
+  it('takes the pane of a session that is gone', () => {
+    const n = arrive(four(), 's_new', present('s_1', 's_2', 's_4', 's_new'));
+    expect(ids(n)).toEqual(['s_1', 's_2', 's_new', 's_4']);
+  });
+
+  it('moves nothing without a free pane in a fixed layout', () => {
+    const all = present('s_1', 's_2', 's_3', 's_4', 's_new');
+    expect(arrive(four(), 's_new', all)).toEqual(four());
+    expect(arrive(four(), 's_2', all)).toEqual(four());
+  });
+
+  it('grows the grid on Auto, up to nine', () => {
+    let l = defaultLayout(['s_1']);
+    const seen = ['s_1'];
+    const kinds: string[] = [];
+    for (let i = 2; i <= 10; i++) {
+      seen.push(`s_${i}`);
+      l = arrive(l, `s_${i}`, new Set(seen));
+      kinds.push(l.kind);
+    }
+    expect(kinds).toEqual(['2', '3', '4', '6', '6', '9', '9', '9', '9']);
+    expect(ids(l)).toEqual(seen.slice(0, 9));
+    expect(l.focus).toBe(0);
+  });
+});
+
+describe('Auto', () => {
+  it('is the smallest grid that holds the panes', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 9, 12].map(autoKind)).toEqual(['1', '1', '2', '3', '4', '6', '6', '9', '9', '9']);
+  });
+
+  it('shrinks when a session ends, and keeps the focus on its session', () => {
+    const l = focusPane(defaultLayout(['s_1', 's_2', 's_3', 's_4', 's_5']), 3);
+    const n = leave(l, new Set(['s_1', 's_4', 's_5']));
+    expect(n.kind).toBe('3');
+    expect(n.panes.slice(0, 3)).toEqual(['s_1', 's_4', 's_5']);
+    expect(n.focus).toBe(1);
+    expect(leave(n, new Set(['s_1', 's_4', 's_5']))).toBe(n);
+  });
+
+  it('leaves a fixed layout as it is when a session ends', () => {
+    expect(leave(four(), new Set(['s_1']))).toEqual(four());
+  });
+
+  it('starts from the panes shown and ends at a fixed split', () => {
+    const one = withKind(four(), '1');
+    const auto = withChoice(focusPane(four(), 2), 'auto');
+    expect(withChoice(one, 'auto').panes.filter(Boolean)).toEqual(['s_1']);
+    expect(auto.kind).toBe('4');
+    expect(auto.focus).toBe(2);
+    expect(choiceOf(withChoice(auto, '6'))).toBe('6');
+    expect(withChoice(auto, '6').auto).toBeUndefined();
+  });
+
+  it('closes the gap of an emptied pane', () => {
+    const n = clearPane(defaultLayout(['s_1', 's_2', 's_3']), 0);
+    expect(n.kind).toBe('2');
+    expect(n.panes.slice(0, 2)).toEqual(['s_2', 's_3']);
+  });
+
+  it('is kept and read back', () => {
+    const l = defaultLayout(['s_1', 's_2']);
+    expect(parseLayout(JSON.stringify(l))).toEqual(l);
+    expect(parseLayout('{"kind":"9","panes":["s_1"],"focus":0,"auto":true}')).toEqual(defaultLayout(['s_1']));
   });
 });
 

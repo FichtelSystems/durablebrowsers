@@ -30,6 +30,14 @@ func ownerSession(t *testing.T, d *daemon, profile string) sessionRow {
 	return s
 }
 
+// ownerHands lets the owner work in the page beside the agent: by default only the agent does.
+func ownerHands(t *testing.T, d *daemon, id string) {
+	t.Helper()
+	if code := d.call("PATCH", "/api/v1/sessions/"+id, d.owner.Token(), map[string]string{"control": "both"}, nil); code != 200 {
+		t.Fatalf("control both: %d", code)
+	}
+}
+
 func profileNamed(t *testing.T, d *daemon, name string) profileOut {
 	t.Helper()
 	var list struct{ Profiles []profileOut }
@@ -232,6 +240,7 @@ func TestOwnerInputOverTheLiveSocket(t *testing.T) {
 	d := start(t, t.TempDir(), false)
 	owner := d.owner.Token()
 	s := ownerSession(t, d, "shop")
+	ownerHands(t, d, s.ID)
 	_, ticket := d.socketTicket(d.login().Value, s.ID)
 	ws, code, err := d.socket("/api/v1/sessions/"+s.ID+"/live?width=640", "ticket="+ticket)
 	if err != nil {
@@ -333,6 +342,7 @@ func TestOwnerInputStopsWhenTheLoginEnds(t *testing.T) {
 	d := start(t, t.TempDir(), false)
 	owner := d.owner.Token()
 	s := ownerSession(t, d, "shop")
+	ownerHands(t, d, s.ID)
 	l := d.login()
 	_, ticket := d.socketTicket(l.Value, s.ID)
 	ws, code, err := d.socket("/api/v1/sessions/"+s.ID+"/live?width=640", "ticket="+ticket)
@@ -363,6 +373,7 @@ func TestKeysSendNoInputOverTheLiveSocket(t *testing.T) {
 	d := start(t, t.TempDir(), false)
 	owner := d.owner.Token()
 	s := ownerSession(t, d, "shop")
+	ownerHands(t, d, s.ID)
 	key := d.key("claude")
 	ws, code, err := d.socket("/api/v1/sessions/"+s.ID+"/live?width=640", key)
 	if err != nil {
@@ -414,6 +425,7 @@ func TestOwnerInputGoesToTheSelectedTab(t *testing.T) {
 	d := start(t, t.TempDir(), false)
 	owner := d.owner.Token()
 	s := ownerSession(t, d, "shop")
+	ownerHands(t, d, s.ID)
 	call := func(name string, args map[string]any) {
 		t.Helper()
 		if code := d.call("POST", "/api/v1/sessions/"+s.ID+"/tools/"+name, owner, args, nil); code != 200 {

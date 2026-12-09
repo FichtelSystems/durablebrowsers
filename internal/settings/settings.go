@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/FichtelSystems/durablebrowsers/internal/chrome"
 	"github.com/FichtelSystems/durablebrowsers/internal/devices"
 )
 
@@ -651,6 +652,9 @@ type Profile struct {
 	Device string   `json:"device"`
 	Motion string   `json:"motion"`
 	Light  LightSet `json:"light"`
+	// Browser is the version of the Chrome for Testing build the profile runs on, "" for the installed
+	// Chrome (#72). Only a full profile pins one: a light one runs in the shared browser.
+	Browser string `json:"browser"`
 }
 
 func EffectiveProfile(stored string, ws Workspace) Profile {
@@ -663,6 +667,9 @@ func EffectiveProfile(stored string, ws Workspace) Profile {
 	}
 	if !validMotion(p.Motion) {
 		p.Motion = ""
+	}
+	if !chrome.IsVersion(p.Browser) {
+		p.Browser = ""
 	}
 	return p
 }
@@ -742,8 +749,20 @@ func PatchProfile(stored string, patch []byte, ws Workspace) (next string, p Pro
 				}
 				continue
 			}
+			if member == "browser" {
+				version, ok := v.(string)
+				switch {
+				case v == nil:
+					delete(set, member)
+				case !ok || !chrome.IsVersion(version):
+					return "", Profile{}, &Error{Field: "browser", Want: `the version of a Chrome for Testing build ("131.0.6778.85"), or null for the installed Chrome`}
+				default:
+					set[member] = version
+				}
+				continue
+			}
 			if member != "device" {
-				return "", Profile{}, &Error{Field: member, Want: `no such setting: a profile has "device", "motion" and "light"`}
+				return "", Profile{}, &Error{Field: member, Want: `no such setting: a profile has "device", "motion", "light" and "browser"`}
 			}
 			name, ok := v.(string)
 			if v != nil && !ok {

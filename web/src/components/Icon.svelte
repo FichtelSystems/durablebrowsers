@@ -57,6 +57,8 @@
     l4: 'M3 5h18v14H3z M12 5v14 M3 12h18',
     l6: 'M3 5h18v14H3z M9 5v14 M15 5v14 M3 12h18',
     l9: 'M3 5h18v14H3z M9 5v14 M15 5v14 M3 9.67h18 M3 14.33h18',
+    lauto: 'M3 5h18v14H3z M12 5v14 M3 12h9 M15.5 12h3 M17 10.5v3',
+    camera: 'M3 8a2 2 0 0 1 2-2h2.5L9 4h6l1.5 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   } as const;
 
   export type IconName = keyof typeof paths;

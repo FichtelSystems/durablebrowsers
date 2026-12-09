@@ -19,6 +19,7 @@
     type EndChoice,
     type ToolChoice,
   } from '../lib/keys';
+  import { daemonBase } from '../lib/connect';
   import { pasteLines, type PasteLine } from '../lib/paste';
   import { ago, routeHash } from '../lib/view';
   import CopyLine from './CopyLine.svelte';
@@ -73,7 +74,7 @@
   let how = $state('Claude Code');
   const line = $derived<PasteLine | undefined>(
     made && !made.app && made.role === 'control'
-      ? pasteLines({ origin: location.origin, name: made.name, secret: made.secret }).find((l) => l.label === how)
+      ? pasteLines({ origin: daemonBase(location.origin), name: made.name, secret: made.secret }).find((l) => l.label === how)
       : undefined,
   );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMessage, applyToList, covered, emptyList, addPage, SessionLists, type Change, type Synced } from './state';
+import { applyMessage, applyToList, covered, emptyList, addPage, listKeep, SessionLists, type Change, type Synced } from './state';
 import type { Session, SessionPage, State } from './types';
 
 const session = (id: string, lastUsedAt: number, x: Partial<Session> = {}): Session => ({
@@ -128,6 +128,15 @@ describe('a list read by pages', () => {
     expect(covered(msg.state, 'ws:ws_a')).toBe(true);
     msg.state.counts.workspaces.ws_a.sessions = 80;
     expect(covered(msg.state, 'ws:ws_a')).toBe(false);
+  });
+
+  it('for All counts every workspace and keeps every session that is not closed', () => {
+    const msg = whole([session('s_b', 20, { workspaceId: 'ws_b' }), session('s_a', 10)]);
+    expect(covered(msg.state, 'all')).toBe(true);
+    msg.state.counts.sessions = 3;
+    expect(covered(msg.state, 'all')).toBe(false);
+    const l = addPage(emptyList(), { sessions: [session('s_b', 20, { workspaceId: 'ws_b' }), session('s_c', 5, { state: 'closed' })], next: '' }, listKeep('all'));
+    expect(l.rows.map((s) => s.id)).toEqual(['s_b']);
   });
 
   it('is read to its end, keeps the changes that come meanwhile, and is forgotten on a whole state', async () => {

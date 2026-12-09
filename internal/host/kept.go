@@ -704,7 +704,9 @@ func (h *Host) onFolder(ctx context.Context, p store.Profile, writes bool, fn fu
 	if h.rule() == nil {
 		return errNoRule
 	}
-	b, err := h.launchProfile(ctx, h.profileDir(p.ID))
+	// The folder is opened only by the browser its sessions run on: a build the profile pins is older than
+	// the installed Chrome as often as not.
+	b, err := h.launchProfile(ctx, h.profileDir(p.ID), h.pinOf(p.ID))
 	if err != nil {
 		return err
 	}

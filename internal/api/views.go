@@ -60,7 +60,7 @@ func viewOut(v store.ViewToken) viewJSON {
 type madeViewJSON struct {
 	View  viewJSON `json:"view"`
 	Token string   `json:"token"`
-	Embed string   `json:"embed" doc:"the embed page's address, with the token"`
+	Embed string   `json:"embed,omitempty" doc:"the embed page's address with the token, on the page's origin of this start of the daemon. The link ends at the daemon's next start, as this address does: make a new one then. Not on an address beyond loopback, where no page is served"`
 }
 
 type viewsJSON struct {
@@ -101,11 +101,12 @@ func (s *Server) createView(w http.ResponseWriter, r *http.Request) {
 		failWith(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, madeViewJSON{
-		View:  viewOut(v),
-		Token: value,
-		Embed: "/embed/" + url.PathEscape(x.ID) + "?" + embedToken + "=" + url.QueryEscape(value),
-	})
+	out := madeViewJSON{View: viewOut(v), Token: value}
+	if !onRemote(r) {
+		// The embed page is on the page's origin, of loopback: beyond it there is none to name.
+		out.Embed = s.ownOrigin(r) + "/embed/" + url.PathEscape(x.ID) + "?" + embedToken + "=" + url.QueryEscape(value)
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (s *Server) listViews(w http.ResponseWriter, r *http.Request) {
@@ -266,9 +267,10 @@ func (s *Server) embedOrigins() ([]string, error) {
 }
 
 type daemonPatch struct {
-	EmbedOrigins []string `json:"embedOrigins" doc:"origins whose pages may embed a view link; null: none"`
-	UpdateCheck  *bool    `json:"updateCheck" doc:"whether the daemon asks once a day for a newer release; null: off"`
-	WarmBrowser  *bool    `json:"warmBrowser" doc:"keep a shared browser ready, so a session without a profile opens without waiting for one to start; null: the default, true"`
+	EmbedOrigins []string        `json:"embedOrigins" doc:"origins whose pages may embed a view link; null: none"`
+	UpdateCheck  *bool           `json:"updateCheck" doc:"whether the daemon asks once a day for a newer release; null: off"`
+	WarmBrowser  *bool           `json:"warmBrowser" doc:"keep a shared browser ready, so a session without a profile opens without waiting for one to start; null: the default, true"`
+	Page         json.RawMessage `json:"page" doc:"a merge patch of the page's settings: theme (dark, light), workspace (an id), layouts ({id: {kind, panes, focus, auto}}); null puts a member back, or all of it"`
 }
 
 func (s *Server) patchDaemon(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +279,7 @@ func (s *Server) patchDaemon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for name := range in {
-		if name != settingEmbedOrigins && name != settingUpdateCheck && name != settings.WarmBrowserName {
+		if name != settingEmbedOrigins && name != settingUpdateCheck && name != settings.WarmBrowserName && name != settings.PageName {
 			failField(w, name, "not a setting of the daemon")
 			return
 		}
@@ -298,6 +300,22 @@ func (s *Server) patchDaemon(w http.ResponseWriter, r *http.Request) {
 				failField(w, settings.WarmBrowserName, "true or false; null puts the default (true) back")
 				return
 			}
+		}
+	}
+	pageValue, pageSet := "", false
+	if raw, ok := in[settings.PageName]; ok {
+		pageSet = true
+		s.pageMu.Lock()
+		defer s.pageMu.Unlock()
+		old, set, err := s.Store.DaemonSetting(settings.PageName)
+		if err != nil {
+			failWith(w, err)
+			return
+		}
+		if pageValue, err = settings.MergePage(old, set, raw); err != nil {
+			field, msg, _ := strings.Cut(err.Error(), ": ")
+			failField(w, field, msg)
+			return
 		}
 	}
 	if raw, ok := in[settingEmbedOrigins]; ok {
@@ -347,6 +365,12 @@ func (s *Server) patchDaemon(w http.ResponseWriter, r *http.Request) {
 	}
 	if setCheck {
 		if err := s.setUpdateCheck(check); err != nil {
+			failWith(w, err)
+			return
+		}
+	}
+	if pageSet {
+		if err := s.Store.SetDaemonSetting(settings.PageName, pageValue); err != nil {
 			failWith(w, err)
 			return
 		}

@@ -18,6 +18,8 @@ export interface Layout {
   kind: LayoutKind;
   panes: (string | null)[];
   focus: number;
+  /* The grid follows the sessions (1, 2, 3, 4, 6, 9 panes); kind is its size now. */
+  auto?: boolean;
 }
 
 export const paneCount = (kind: LayoutKind): number => Number(kind);
@@ -28,9 +30,62 @@ const slots = (ids: (string | null)[]): (string | null)[] => {
   return out;
 };
 
+/* A workspace without a kept layout starts on Auto. */
 export function defaultLayout(ids: string[]): Layout {
-  const kind: LayoutKind = ids.length <= 1 ? '1' : ids.length === 2 ? '2' : ids.length === 3 ? '3' : '4';
-  return { kind, panes: slots(ids), focus: 0 };
+  return fitAuto({ kind: '1', panes: slots(ids), focus: 0, auto: true });
+}
+
+/* The smallest grid that holds n panes. */
+export function autoKind(n: number): LayoutKind {
+  return layoutKinds.find((k) => paneCount(k) >= n) ?? '9';
+}
+
+/*
+ On Auto the panes are the sessions shown, in order with no gap, and the grid is the smallest that holds
+ them; the focus stays on its session. A fixed layout is left as it is.
+ */
+export function fitAuto(l: Layout): Layout {
+  if (!l.auto) return l;
+  const focused = l.panes[l.focus] ?? null;
+  const ids = l.panes.filter((p): p is string => p !== null);
+  const kind = autoKind(ids.length);
+  const at = focused ? ids.indexOf(focused) : -1;
+  return { kind, panes: slots(ids), focus: at >= 0 ? at : Math.min(l.focus, paneCount(kind) - 1), auto: true };
+}
+
+export type LayoutChoice = LayoutKind | 'auto';
+
+export const choiceOf = (l: Layout): LayoutChoice => (l.auto ? 'auto' : l.kind);
+
+/* Auto starts from the panes shown; a fixed split keeps the hidden ones for when it grows again. */
+export function withChoice(l: Layout, c: LayoutChoice): Layout {
+  if (c !== 'auto') return withKind(l, c);
+  if (l.auto) return l;
+  return fitAuto({ ...l, panes: slots(l.panes.slice(0, paneCount(l.kind))), auto: true });
+}
+
+const free = (p: string | null, present: ReadonlySet<string>) => p === null || !present.has(p);
+
+/*
+ A session that started goes into the first free pane (empty, or showing a session that is gone), on
+ Auto into a grown grid. Without one in a fixed layout nothing moves. The focus stays where it is.
+ */
+export function arrive(l: Layout, id: string, present: ReadonlySet<string>): Layout {
+  if (paneOf(l, id) >= 0) return l;
+  const room = l.auto ? maxPanes : paneCount(l.kind);
+  const panes = [...l.panes];
+  const from = panes.indexOf(id);
+  if (from >= 0) panes[from] = null;
+  const at = panes.slice(0, room).findIndex((p) => free(p, present));
+  if (at < 0) return l;
+  panes[at] = id;
+  return fitAuto({ ...l, panes });
+}
+
+/* On Auto a session that ended leaves its pane and the grid shrinks; a fixed layout keeps the pane. */
+export function leave(l: Layout, present: ReadonlySet<string>): Layout {
+  if (!l.auto || l.panes.every((p) => p === null || present.has(p))) return l;
+  return fitAuto({ ...l, panes: l.panes.map((p) => (p !== null && present.has(p) ? p : null)) });
 }
 
 export function withKind(l: Layout, kind: LayoutKind): Layout {
@@ -72,7 +127,7 @@ export function clearPane(l: Layout, i: number): Layout {
   if (i < 0 || i >= maxPanes) return l;
   const panes = [...l.panes];
   panes[i] = null;
-  return { ...l, panes };
+  return fitAuto({ ...l, panes });
 }
 
 export function shownPanes(l: Layout, sessions: Session[]): (Session | null)[] {
@@ -89,7 +144,7 @@ export function parseLayout(text: string | null): Layout | null {
     return null;
   }
   if (!v || typeof v !== 'object') return null;
-  const o = v as { kind?: unknown; panes?: unknown; focus?: unknown };
+  const o = v as { kind?: unknown; panes?: unknown; focus?: unknown; auto?: unknown };
   if (typeof o.kind !== 'string' || !(layoutKinds as readonly string[]).includes(o.kind)) return null;
   if (!Array.isArray(o.panes) || o.panes.length > maxPanes) return null;
   if (!o.panes.every((p) => p === null || (typeof p === 'string' && /^[\w-]+$/.test(p)))) return null;
@@ -103,24 +158,8 @@ export function parseLayout(text: string | null): Layout | null {
     if (seen.has(p)) panes[i] = null;
     else seen.add(p);
   }
-  return { kind, panes, focus: Math.min(Math.max(focus, 0), paneCount(kind) - 1) };
-}
-
-export const layoutItem = (workspace: string) => `layout.${workspace}`;
-
-export function loadLayout(store: Pick<Storage, 'getItem'>, workspace: string): Layout | null {
-  try {
-    return parseLayout(store.getItem(layoutItem(workspace)));
-  } catch {
-    return null;
-  }
-}
-
-export function saveLayout(store: Pick<Storage, 'setItem'>, workspace: string, l: Layout): void {
-  try {
-    store.setItem(layoutItem(workspace), JSON.stringify(l));
-  } catch {
-  }
+  const l: Layout = { kind, panes, focus: Math.min(Math.max(focus, 0), paneCount(kind) - 1) };
+  return o.auto === true ? fitAuto({ ...l, auto: true }) : l;
 }
 
 export function stripOrder(sessions: Session[]): Session[] {

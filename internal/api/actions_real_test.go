@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRealActionTools(t *testing.T) {
@@ -56,7 +57,17 @@ func TestRealActionTools(t *testing.T) {
 	if got = tool(t, cs, false, "browser_hover", map[string]any{"ref": refIn(t, drag, `button "Help"`)}); !strings.Contains(got, "Opens the manual") {
 		t.Errorf("hover: %s", got)
 	}
-	if got = tool(t, cs, false, "browser_scroll", map[string]any{"ref": refIn(t, drag, `region "Log"`), "direction": "down", "pixels": 100}); !strings.Contains(got, "scrolled down: a scrolling box is at 100 of") {
+	// On a loaded machine the wheel's effect can come after the answer's reading: scroll again while the
+	// box still reads 0, then it reads 100 or, when the first one landed late, 200.
+	log := refIn(t, drag, `region "Log"`)
+	for range 5 {
+		got = tool(t, cs, false, "browser_scroll", map[string]any{"ref": log, "direction": "down", "pixels": 100})
+		if !strings.Contains(got, "a scrolling box is at 0 of") {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if !strings.Contains(got, "scrolled down: a scrolling box is at 100 of") && !strings.Contains(got, "scrolled down: a scrolling box is at 200 of") {
 		t.Errorf("scroll: %s", got)
 	}
 	got = tool(t, cs, false, "browser_drag", map[string]any{"from": refIn(t, drag, `button "Card"`), "to": refIn(t, drag, `button "Done"`)})

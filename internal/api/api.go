@@ -15,7 +15,6 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,8 +101,19 @@ type Server struct {
 	Clock host.Clock
 	// Connect sets Claude Code up on this machine; nil answers its routes with 503.
 	Connect *connect.Connector
+	// Label is the label of the page's origin for this start, http://<Label>.localhost:<port> (#108): set before
+	// Handler, or empty for a random one, which Handler makes.
+	Label string
+	// Remote is the listener beyond loopback (#71), served by RemoteHandler over TLS with keys alone; nil for
+	// none.
+	Remote *Remote
 
-	signin signins
+	handlerOnce sync.Once
+	handler     http.Handler
+	// startOnce makes the label and daemonKey, the daemon's key of this start (origin.go).
+	startOnce sync.Once
+	daemonKey *keys.DaemonKey
+	signin    signins
 	// importing is held while a replay file is read: one at a time, since each is up to 512 MB on disk and
 	// every picture of it is decoded.
 	importing sync.Mutex
@@ -120,7 +130,9 @@ type Server struct {
 	beforeArm func()
 	mu        sync.Mutex
 	// warmMu makes storing warmBrowser and handing it to the host one step.
-	warmMu    sync.Mutex
+	warmMu sync.Mutex
+	// pageMu makes reading, merging and storing the page's settings one step.
+	pageMu    sync.Mutex
 	tickets   map[[32]byte]ticket
 	hub       hub
 	sockets   map[string]map[*held]struct{} // by login id, key or view token
@@ -232,20 +244,21 @@ func (s *Server) routes() []route {
 	api := func(pattern string, h http.HandlerFunc, d doc) route { return route{pattern, s.guarded(d, h), &d} }
 	plain := func(pattern string, h http.Handler) route { return route{pattern: pattern, handler: h} }
 	return []route{
-		api("GET /api/v1/health", s.health, doc{summary: "Whether the daemon runs, its version, and proofs that it holds the owner's token or knows a key",
-			access: public, out: healthJSON{}, query: []param{{"challenge", "32 to 128 of [A-Za-z0-9_-]: the answer carries proof"},
-				{"key", "with challenge: a key's id (dbk_<id>_<secret>): the answer carries keyProofs"}}}),
+		api("GET /api/v1/health", s.health, doc{summary: "Whether the daemon runs, its version, the page's origin of this start, and proofs that it holds the owner's token, knows a key, or is this start of the daemon",
+			access: public, remote: true, out: healthJSON{}, query: []param{{"challenge", "32 to 128 of [A-Za-z0-9_-]: the answer carries proof and signature"},
+				{"key", "with challenge: a key's id (dbk_<id>_<secret>): the answer carries keyProofs"}},
+			notes: "On an address beyond loopback (serve --listen) it answers ok and the version alone, and a challenge is 400 local_only: there the certificate proves the daemon."}),
 		api("GET /api/v1/openapi.json", s.openapiJSON, doc{summary: "This description, generated from the routes and the tool registry",
 			access: anyone, media: "application/json"}),
 		api("POST /api/v1/owner/login", s.login, doc{summary: "Trade a ticket of `durablebrowsers open` or the window for a login of the page's public key",
 			access: public, in: loginIn{}, out: madeLoginJSON{}, status: http.StatusCreated,
-			notes: "No secret in the answer: the page signs for its bearers (owner/challenge, owner/session). A ticket works on the address it was made on alone."}),
+			notes: "No secret in the answer: the page signs for its bearers (owner/challenge, owner/session). daemonKey is the public key of this start of the daemon, which the page checks the daemon's proofs with. A ticket works on the page's origin of the start it was made in alone."}),
 		api("POST /api/v1/owner/challenge", s.challenge, doc{summary: "A nonce for the page to sign, of this address, for 60 seconds, once",
 			access: public, out: nonceJSON{}}),
 		api("POST /api/v1/owner/session", s.ownerSession, doc{summary: "Trade a login's signature of a nonce and this daemon's address for a 15-minute bearer",
 			access: public, in: sessionIn{}, out: bearerJSON{},
-			notes: "400 stale_nonce for a nonce used, too old or of another address; 401 for a login that ended, is unknown, was registered on another address, or a signature that does not check."}),
-		api("POST /api/v1/owner/ticket", s.ticket, doc{summary: "A one-time ticket that becomes a login, on this address", access: tokenOnly, in: ticketIn{}, out: ticketJSON{}}),
+			notes: "With challenge (the page's), the answer's proof is the daemon's signature on it. 400 stale_nonce for a nonce used, too old or of another address; 401 for a login that ended, is unknown, was registered on another address, or a signature that does not check."}),
+		api("POST /api/v1/owner/ticket", s.ticket, doc{summary: "A one-time ticket that becomes a login, on the page's origin of this start, with that origin and the daemon's key", access: tokenOnly, in: ticketIn{}, out: loginTicketJSON{}}),
 		api("POST /api/v1/owner/socket-ticket", s.socketTicket, doc{summary: "A one-time ticket that opens the state socket or a live socket",
 			access: ownerOnly, in: socketTicketIn{}, out: ticketJSON{}}),
 		api("GET /api/v1/owner/logins", s.logins, doc{summary: "The owner's logins that still sign in", access: ownerOnly, out: loginsJSON{}}),
@@ -273,8 +286,15 @@ func (s *Server) routes() []route {
 			access: anyone, out: stateJSON{}}),
 		api("GET /api/v1/daemon", s.daemon, doc{summary: "The browser in use, the data folder and the daemon's settings", access: ownerOnly, out: daemonJSON{}}),
 		api("PATCH /api/v1/daemon", s.patchDaemon, doc{summary: "Change the daemon's settings", access: ownerOnly, in: daemonPatch{}, out: daemonJSON{}}),
+		api("GET /api/v1/browsers", s.listBrowsers, doc{summary: "The installed Chrome and the Chrome for Testing builds in the data folder, with the profiles that run on each",
+			access: ownerOnly, out: browsersJSON{}}),
+		api("POST /api/v1/browsers", s.installBrowser, doc{summary: "Download a Chrome for Testing build into the data folder while the request waits; one that is there already is answered as it is",
+			access: ownerOnly, in: buildIn{}, out: installedBuildJSON{}, status: http.StatusCreated,
+			notes: "201 with a build it downloaded, 200 with one that was there already; 502 download_failed when Chrome for Testing's lists or archive did not come as they should"}),
+		api("DELETE /api/v1/browsers/{version}", s.removeBrowser, doc{summary: "Remove a Chrome for Testing build that no profile runs on", access: ownerOnly,
+			notes: "409 in_use while a profile pins it or a browser runs on it"}),
 		api("GET /api/v1/state/socket", s.stateSocket, doc{summary: "The state, then what changed", access: anyone, socket: ticketState,
-			query: []param{{"ticket", "a socket ticket, for a page that cannot send a header"}}}),
+			query: []param{{"ticket", "a socket ticket, for a page that cannot send a header"}, {"challenge", "the page's: the first message is the daemon's proof on it, {\"proof\"}"}}}),
 		api("GET /api/v1/workspaces", s.listWorkspaces, doc{summary: "The workspaces the caller may see", access: anyone, out: workspacesJSON{}}),
 		api("POST /api/v1/workspaces", s.createWorkspace, doc{summary: "Make a workspace; an app's is managed by it",
 			access: managers, in: workspaceIn{}, out: workspaceJSON{}, status: http.StatusCreated}),
@@ -344,12 +364,13 @@ func (s *Server) routes() []route {
 		api("POST /api/v1/sessions/{id}/tools/{name}", s.callTool, doc{summary: "Call a tool on a session", access: controllers, out: toolResultJSON{},
 			notes: "A tool that fails answers 200 with isError. A tool outside the key's set is 403 not_in_tool_set."}),
 		api("GET /api/v1/sessions/{id}/live", s.live, doc{summary: "The session's picture as JPEG messages", access: anyone, socket: ticketLive,
-			query: []param{{"width", "160 to 1920"}, {"ticket", "a socket ticket"}, {"view", "a view token of this session"},
+			query: []param{{"width", "160 to 1920"}, {"ticket", "a socket ticket"}, {"view", "a view token of this session"}, {"challenge", "the page's: the first message is the daemon's proof on it, {\"proof\"}"},
 				{"tabs", "1: the owner's socket also sends the tabs"}, {"aim", "1: the owner's socket also sends the agent's aims"}, {"refs", "1: and the refs' boxes"}}}),
 		api("GET /api/v1/sessions/{id}/cdp", s.cdpDoor, doc{summary: "The CDP door: a DevTools WebSocket scoped to this session, for Playwright and Puppeteer",
 			access: controllers, websocket: true, notes: "A key needs the cdp capability (403 no_cdp without it). The protocol is in web/API.md, \"The CDP door\"."}),
 		api("POST /api/v1/sessions/{id}/views", s.createView, doc{summary: "Make a view link of a session; its token is shown once",
-			access: anyone, in: viewIn{}, out: madeViewJSON{}, status: http.StatusCreated}),
+			access: anyone, in: viewIn{}, out: madeViewJSON{}, status: http.StatusCreated,
+			notes: "A view link ends at its time, when it is revoked, when its session closes, when what made it ends, and at the daemon's next start."}),
 		api("GET /api/v1/sessions/{id}/views", s.listViews, doc{summary: "A session's view links that still show", access: anyone, out: viewsJSON{}}),
 		api("DELETE /api/v1/sessions/{id}/views/{view}", s.revokeView, doc{summary: "End a view link", access: anyone}),
 		api("GET /api/v1/sessions/{id}/replay", s.replay, doc{summary: "A page of a session's replay: its steps after a step, in order",
@@ -403,25 +424,33 @@ func (s *Server) routes() []route {
 			notes: "Off, agents in the workspace are not offered its workflows: browser_workflow does not list, show or run them, and arriving on its site does not name them."}),
 		api("GET /api/v1/workspaces/{ws}/projects", s.listProjects, doc{summary: "A workspace's projects, the one used last first", access: anyone, out: projectsJSON{}}),
 		api("GET /api/v1/projects/{id}", s.getProject, doc{summary: "A project with its sessions, workflows, notes and saved replays", access: anyone, out: projectDetailJSON{}}),
-		plain("GET /embed/{id}", http.HandlerFunc(s.embed)),
+		plain("GET /embed/{id}", s.pageOnly(http.HandlerFunc(s.embed))),
 		plain("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusNotFound, "not_found", "no such route")
 		})),
 		plain("/mcp", s.MCP),
 		plain("/mcp/", s.MCP),
-		plain("/", s.Page),
+		plain("/", s.pageOnly(s.Page)),
 	}
 }
 
+// Handler is the daemon's handler for its loopback listeners, made once: RemoteHandler serves the same routes.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	for _, r := range s.routes() {
-		mux.Handle(r.pattern, r.handler)
-	}
-	return drained(s.guard(mux))
+	s.handlerOnce.Do(func() {
+		s.ready()
+		mux := http.NewServeMux()
+		for _, r := range s.routes() {
+			mux.Handle(r.pattern, r.handler)
+		}
+		s.handler = drained(s.guard(mux))
+	})
+	return s.handler
 }
 
-const maxDrain = 1 << 20
+const (
+	maxDrain  = 1 << 20
+	drainWait = 2 * time.Second
+)
 
 // On Windows a socket closed with unread bytes in it is reset, and the client then loses the answer it
 // was already sent: a refused request (a wrong key, an owner's route) read as "connection reset"
@@ -430,6 +459,10 @@ func drained(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
 		if r.Body != nil {
+			if onRemote(r) {
+				// Beyond loopback a client may trickle its body: what is left is read for a moment at most.
+				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(drainWait))
+			}
 			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxDrain))
 		}
 	})
@@ -437,24 +470,32 @@ func drained(next http.Handler) http.Handler {
 
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.Host
-		if h, _, err := net.SplitHostPort(r.Host); err == nil {
-			name = h
-		}
-		ip := net.ParseIP(strings.Trim(name, "[]"))
-		if !strings.EqualFold(name, "localhost") && (ip == nil || !ip.IsLoopback()) {
+		kind := s.hostKind(r)
+		if kind == hostForeign {
 			fail(w, http.StatusForbidden, "forbidden_host", "this daemon answers on this machine only")
+			return
+		}
+		if kind == hostRemote {
+			if s.remoteGate(w, r, kind) {
+				next.ServeHTTP(w, r)
+			}
 			return
 		}
 		if r.Header.Get("Service-Worker") == "script" {
 			serviceWorkerGone(w)
 			return
 		}
-		// The one exception is a view link: a page of an origin the owner allows to embed may open the live
-		// socket of one session with a view token and nothing else, and that socket then takes that token
-		// alone (socketAuth).
+		if kind == hostStale {
+			notHere(w, r)
+			return
+		}
+		// A browser's request comes from the page's origin of this start: not from 127.0.0.1 or localhost, where
+		// no page of the daemon's runs (pageOnly) and a stranger on the port may have left one, and not from an
+		// earlier start's. The one exception is a view link: a page of an origin the owner allows to embed may
+		// open the live socket of one session with a view token and nothing else, and that socket then takes
+		// that token alone (socketAuth).
 		o := r.Header.Get("Origin")
-		foreign := o != "" && o != "http://"+r.Host
+		foreign := o != "" && o != s.ownOrigin(r) && !ownClient(r, kind, o)
 		if foreign && upgrade(r) {
 			if !viewSocket(r) || !s.embeds(o) {
 				fail(w, http.StatusForbidden, "forbidden_origin", "this origin may not open a socket of the daemon")
@@ -469,7 +510,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			fail(w, http.StatusForbidden, "forbidden_report", "the daemon takes no reports")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), pageHostKey{}, kind == hostPage)))
 	})
 }
 
@@ -501,6 +542,10 @@ func (s *Server) auth(ownerOnly bool, next http.HandlerFunc) http.HandlerFunc {
 		id, err := s.identify(r)
 		if errors.Is(err, errCheck) {
 			fail(w, http.StatusInternalServerError, "failed", err.Error())
+			return
+		}
+		if err != nil && onRemote(r) {
+			fail(w, http.StatusUnauthorized, "unauthorized", "show a key: this address takes keys alone")
 			return
 		}
 		if err != nil {
@@ -542,6 +587,12 @@ func (s *Server) socketAuth(kind string, next http.HandlerFunc) http.HandlerFunc
 	withHeader := s.auth(false, next)
 	withView := s.viewSocketAuth(next)
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A socket ticket is the owner's, a view token the page's embed and a challenge the page's proof of the
+		// daemon: beyond loopback a socket opens with a key in its header alone (the certificate proves the daemon).
+		if q := r.URL.Query(); onRemote(r) && (q.Has("ticket") || q.Has(viewToken) || q.Has("challenge")) {
+			fail(w, http.StatusForbidden, "local_only", localOnlyMessage)
+			return
+		}
 		if kind == ticketLive && r.URL.Query().Has(viewToken) {
 			withView(w, r)
 			return
@@ -555,7 +606,7 @@ func (s *Server) socketAuth(kind string, next http.HandlerFunc) http.HandlerFunc
 			withHeader(w, r)
 			return
 		}
-		t, ok := s.redeem(r.URL.Query().Get("ticket"), kind, listener(r))
+		t, ok := s.redeem(r.URL.Query().Get("ticket"), kind, s.addrOf(r))
 		if !ok || (kind == ticketLive && t.session != r.PathValue("id")) {
 			fail(w, http.StatusUnauthorized, "unauthorized", "this socket ticket is used up, too old or of another socket: ask for a new one")
 			return
@@ -583,7 +634,9 @@ func (s *Server) identify(r *http.Request) (who, error) {
 	if !ok {
 		return who{}, keys.ErrInvalid
 	}
-	if s.Owner.IsToken(token) {
+	// Beyond loopback a key is the one caller: the owner's token and the page's bearers are not even compared.
+	remote := onRemote(r)
+	if !remote && s.Owner.IsToken(token) {
 		return who{owner: true}, nil
 	}
 	checked := func(err error) error {
@@ -594,6 +647,9 @@ func (s *Server) identify(r *http.Request) (who, error) {
 		return errCheck
 	}
 	if strings.HasPrefix(token, BearerPrefix) {
+		if remote {
+			return who{}, keys.ErrInvalid
+		}
 		return s.fromBearer(r, token)
 	}
 	got, err := keys.CheckAt(s.Store, token, s.clock().Now())
@@ -907,14 +963,26 @@ func bodyOf(w http.ResponseWriter, r *http.Request, into any, limit int64) bool 
 type healthJSON struct {
 	OK      bool   `json:"ok"`
 	Version string `json:"version"`
+	Origin  string `json:"origin,omitempty" doc:"the page's origin of this start of the daemon, http://<label>.localhost:<port>: a new one at every start"`
 	Proof   string `json:"proof,omitempty" doc:"with ?challenge=: the HMAC that proves this daemon holds the owner's token"`
+	// Signature proves to the page that this is the daemon whose key it was handed with its login (#108).
+	Signature string `json:"signature,omitempty" doc:"with ?challenge=: the daemon's signature of this start on the challenge, which the page checks with owner/login's daemonKey"`
 	// KeyProofs prove to a key's holder that this daemon knows the key: one under its current secret's
 	// hash, one under the hash of the secret its last rotation kept.
 	KeyProofs []string `json:"keyProofs,omitempty" doc:"with ?challenge= and ?key=: two HMACs under the key's hashes that prove this daemon knows the key"`
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	out := healthJSON{OK: true, Version: s.Version}
+	if onRemote(r) {
+		// The proofs are for a command or a page on the daemon's machine; a client beyond it has the certificate.
+		if q := r.URL.Query(); q.Has("challenge") || q.Has("key") {
+			fail(w, http.StatusBadRequest, "local_only", "proofs are made on the daemon's machine alone: over TLS the certificate proves the daemon")
+			return
+		}
+		writeJSON(w, http.StatusOK, healthJSON{OK: true, Version: s.Version})
+		return
+	}
+	out := healthJSON{OK: true, Version: s.Version, Origin: s.ownOrigin(r)}
 	// A command that is about to send the owner's token asks who answers: the proof says this daemon holds
 	// the token of the data folder the command read, without the token being sent.
 	if q := r.URL.Query(); q.Has("challenge") {
@@ -926,6 +994,12 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		if s.Owner != nil {
 			out.Proof = s.Owner.Prove(c)
 		}
+		sig, err := s.proof(r, c)
+		if err != nil {
+			failWith(w, err)
+			return
+		}
+		out.Signature = sig
 		// A key's holder that has no owner's token (a bridge on an SSH host) asks with the key's id: the
 		// proofs are keyed by what the store keeps of the key, which the holder makes from its secret.
 		if q.Has("key") {
@@ -1019,7 +1093,7 @@ func (s *Server) socketTicket(w http.ResponseWriter, r *http.Request) {
 	if !body(w, r, &in) {
 		return
 	}
-	t := ticket{kind: in.Socket, login: caller(r).login, addr: listener(r)}
+	t := ticket{kind: in.Socket, login: caller(r).login, addr: s.addrOf(r)}
 	switch {
 	case in.Socket == ticketState && in.Session == "":
 	case in.Socket == ticketLive && in.Session != "":
@@ -1163,6 +1237,13 @@ type sessionJSON struct {
 	Memory      uint64       `json:"memory"`
 	LastEvent   *eventJSON   `json:"lastEvent"`
 	Light       *lightJSON   `json:"light"`
+	Browser     *browserJSON `json:"browser" doc:"the browser it runs on, null when it is not live"`
+}
+
+type browserJSON struct {
+	Name    string `json:"name" doc:"Chrome, Chromium or Chrome for Testing"`
+	Version string `json:"version" doc:"as the browser said at its start"`
+	Pinned  bool   `json:"pinned" doc:"the Chrome for Testing build its profile pins"`
 }
 
 type lightJSON struct {
@@ -1376,7 +1457,16 @@ func (s *Server) sessionOut(x store.Session, cache *names) sessionJSON {
 		Control:   s.Host.Control(x.ID),
 		LastEvent: s.lastEvent(x.ID, cache),
 		Light:     s.lightOut(x, cache),
+		Browser:   s.browserOut(x),
 	}
+}
+
+func (s *Server) browserOut(x store.Session) *browserJSON {
+	b, ok := s.Host.BrowserOf(x)
+	if !ok {
+		return nil
+	}
+	return &browserJSON{Name: b.Name, Version: b.Version, Pinned: b.Pinned}
 }
 
 func (s *Server) lightOut(x store.Session, cache *names) *lightJSON {
@@ -1425,10 +1515,11 @@ type daemonJSON struct {
 		Path    string `json:"path"`
 		Version string `json:"version"`
 	} `json:"browser"`
-	EmbedOrigins []string    `json:"embedOrigins"`
-	UpdateCheck  bool        `json:"updateCheck"`
-	Latest       *latestJSON `json:"latest,omitempty"`
-	WarmBrowser  bool        `json:"warmBrowser"`
+	EmbedOrigins []string      `json:"embedOrigins"`
+	UpdateCheck  bool          `json:"updateCheck"`
+	Latest       *latestJSON   `json:"latest,omitempty"`
+	WarmBrowser  bool          `json:"warmBrowser"`
+	Page         settings.Page `json:"page" doc:"what the owner's page remembers: its theme, the chosen workspace and each workspace's panes (kept here, since the page's origin is new at every start)"`
 }
 
 func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
@@ -1444,6 +1535,12 @@ func (s *Server) daemon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.WarmBrowser = settings.WarmBrowser(raw, set)
+	pageRaw, pageSet, err := s.Store.DaemonSetting(settings.PageName)
+	if err != nil {
+		failWith(w, err)
+		return
+	}
+	out.Page = settings.ReadPage(pageRaw, pageSet)
 	out.EmbedOrigins = append([]string{}, origins...)
 	if out.UpdateCheck, err = s.updateOn(); err != nil {
 		failWith(w, err)
@@ -2289,11 +2386,19 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	}
 	x, err := s.Host.Session(sc, r.PathValue("id"))
 	ok := err == nil && id.sees(x)
+	challenge, valid := socketChallenge(w, r)
+	if !valid {
+		return
+	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
+	// Before anything else on the socket: the page sends the owner's input on it only after the proof.
+	if !s.proveOnSocket(r.Context(), conn, r, challenge) {
+		return
+	}
 	if !ok || x.State == store.StateClosed {
 		conn.Close(closeGone, "no such session")
 		return

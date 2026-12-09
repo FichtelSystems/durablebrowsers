@@ -3,7 +3,8 @@
   // on it: nothing here starts a browser to read cookies.
   import { ApiError, type Client } from '../lib/client';
   import { actions, byUse, cloneName, cookiesBySite, expiryText, heldText, modeChange, sitesText, sizeText, standing } from '../lib/profiles';
-  import type { Profile, ProfileCookie, Session, Workspace } from '../lib/types';
+  import { pinChoices, pinOf, runsOn } from '../lib/browsers';
+  import type { Browsers, Profile, ProfileCookie, Session, Workspace } from '../lib/types';
   import { ago } from '../lib/view';
   import Empty from './Empty.svelte';
   import Icon from './Icon.svelte';
@@ -24,6 +25,8 @@
   }: { client: Client; workspace: Workspace; sessions: Session[]; now: number; onshow: (sessionId: string) => void } = $props();
 
   let list = $state<Profile[] | null>(null);
+  // The builds a full profile may be pinned to; null while unread or from a daemon without the route.
+  let browsers = $state<Browsers | null>(null);
   let trash = $state(false);
   let busy = $state('');
   let error = $state('');
@@ -51,6 +54,14 @@
       (e) => {
         if (n === wanted) error = say(e);
       },
+    );
+  });
+
+  $effect(() => {
+    void stamp;
+    client.browsers().then(
+      (b) => (browsers = b),
+      () => (browsers = null),
     );
   });
 
@@ -88,6 +99,8 @@
     error = '';
     try {
       const s = await client.openSession(workspace.id, { profile: p.name });
+      // Opened to sign in: the owner types, which the default (only the agent) would not take.
+      await client.setControl(s.id, 'both').catch(() => {});
       onshow(s.id);
     } catch (e) {
       error = say(e);
@@ -113,6 +126,14 @@
     const m = modeChange(p, sessions);
     if (!confirm(m.ask)) return;
     void run(p.id, () => client.setProfileMode(p.id, m.to));
+  }
+
+  // A pin is a change of the profile's settings; a live session of it gets the new browser at its next call.
+  function pin(p: Profile, version: string) {
+    void run(p.id, async () => {
+      await client.pinProfile(p.id, version || null);
+      browsers = await client.browsers();
+    });
   }
 
   function remove(p: Profile) {
@@ -183,7 +204,7 @@
     <List box height="70vh">
       <table class="table">
         <thead>
-          <tr><th>Name</th><th>Mode</th><th>Size</th><th>Last use</th><th>Sites with cookies</th><th>Held by</th><th></th></tr>
+          <tr><th>Name</th><th>Mode</th><th>Runs on</th><th>Size</th><th>Last use</th><th>Sites with cookies</th><th>Held by</th><th></th></tr>
         </thead>
         <tbody>
           {#each rows as p (p.id)}
@@ -198,6 +219,15 @@
               </td>
               <td>
                 <span class="chip" title={p.mode === 'light' ? 'Cookies, localStorage and IndexedDB in a sealed file; a tab of a shared browser. Not kept: service workers, the cache, permissions, history.' : 'A whole Chrome profile folder; a browser of its own'}>{p.mode}</span>
+              </td>
+              <td class="runs">
+                {#if p.mode === 'full' && !trash && browsers}
+                  <select class="field sm" aria-label="Browser of {p.name}" value={pinOf(p)} disabled={busy === p.id} onchange={(e) => pin(p, e.currentTarget.value)} title={runsOn(p, browsers)}>
+                    {#each pinChoices(browsers.builds, p) as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
+                  </select>
+                {:else}
+                  <span class="muted" title={runsOn(p, browsers)}>{runsOn(p, browsers)}</span>
+                {/if}
               </td>
               <td class="muted mono nowrap">{sizeText(p.sizeBytes)}</td>
               <td class="muted nowrap">{trash ? `trashed ${ago(p.trashedAt, now)}` : ago(p.lastUsedAt, now)}</td>
@@ -223,7 +253,7 @@
             </tr>
             {#if panel?.id === p.id}
               <tr class="panel">
-                <td colspan="7">
+                <td colspan="8">
                   {#if panel.error}
                     <Note bad>{panel.error}</Note>
                   {:else}
@@ -310,6 +340,14 @@
 
   .del:hover:not(:disabled) {
     color: var(--failed);
+  }
+
+  .runs {
+    max-width: 240px;
+  }
+
+  .runs .muted {
+    display: block;
   }
 
   .sites {

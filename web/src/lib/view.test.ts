@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session, State } from './types';
-import { ago, entryOf, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, shortUrl, tabOf } from './view';
+import { ago, entryOf, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, openSessions, ALL, shortUrl, tabOf } from './view';
 
 const session = (id: string, workspaceId: string, state: Session['state']): Session => ({
   id, workspaceId, state, name: '', profile: '', forkOf: '', kind: 'tab', reason: '', client: '', keyId: '', project: null, agent: '', url: '', title: '', createdAt: 1, lastUsedAt: 1, lastAction: '',
@@ -115,6 +115,11 @@ describe('the workspace shown', () => {
   it('has its own sessions that are not closed', () => {
     expect(sessionsOf(state, 'ws_a').map((s) => s.id)).toEqual(['s_1']);
     expect(sessionsOf(state, 'ws_b').map((s) => s.id)).toEqual(['s_2']);
+  });
+
+  it('on All is the sessions of every workspace that are not closed; All is no workspace id', () => {
+    expect(openSessions(state).map((s) => s.id)).toEqual(['s_1', 's_2']);
+    expect(pickWorkspace(state, ALL)).toBe('ws_a');
   });
 });
 

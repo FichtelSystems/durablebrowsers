@@ -21,7 +21,11 @@ It is for Windows, one user, no administrator rights, and you need Google Chrome
   signed yet, so Windows SmartScreen says "Windows protected your PC": choose **More info**,
   then **Run anyway**.
 - Or the zip: unzip it and run `install.cmd`.
-- A Linux daemon is attached too (`durablebrowsers-X.Y.Z-linux-amd64`).
+- A Linux daemon is attached too (`durablebrowsers-X.Y.Z-linux-amd64`): `durablebrowsers install`
+  there copies it to `~/.local/bin` and runs it as a systemd user unit.
+
+Agents on other machines reach the daemon over TLS with a key when it is started with
+`serve --listen IP:PORT` (the wiki's "Other machines").
 
 `SHA256SUMS` lists the checksum of each file (`certutil -hashfile <file> SHA256`).
 
@@ -69,6 +73,23 @@ bin/durablebrowsers stop                       # stop it; sessions with a profil
 Use `--data DIR --port N` for a daemon of your own beside the installed one. Without the page
 built, the binary serves a placeholder. `bash scripts/release.sh X.Y.Z` builds the release files
 into `dist/X.Y.Z/`.
+
+## Example: an app with ten browsers
+
+[`examples/fanout`](examples/fanout) is a small Go program that does what an app does with an app
+key: it makes a workspace, opens ten sessions, drives them at once over REST (navigate, snapshot,
+read), drives one of them through the CDP door with raw DevTools Protocol on the WebSocket, reads
+the event stream (`GET /api/v1/events`) and deletes the workspace. The door needs an app key with
+`cdp`, which only the owner grants. Playwright's `chromium.connectOverCDP(url, {headers})` works
+the same way over that socket; the example speaks the protocol itself to stay free of it.
+
+```bash
+durablebrowsers app-key create --name fanout      # prints the key once
+durablebrowsers key cdp k_... on                  # the owner grants the door
+DURABLEBROWSERS_KEY=dbk_... go run ./examples/fanout --url http://127.0.0.1:4330
+```
+
+`TestRealFanout` runs it on real Chrome against a daemon of its own (`bash scripts/check.sh real`).
 
 ## Tests
 

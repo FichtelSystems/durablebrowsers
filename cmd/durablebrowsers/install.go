@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,20 @@ func installCommand(args []string) error {
 	var c common
 	c.add(fs)
 	dir := fs.String("dir", "", "the install folder (default %LocalAppData%\\Programs\\durablebrowsers)")
+	if runtime.GOOS == "linux" {
+		// The unit runs serve itself, so it takes serve's address beyond loopback; on Windows the logon entry
+		// runs the tray, which starts the daemon on loopback.
+		fs.String("listen", "", "the unit's daemon also serves the API and MCP on this address, IP:PORT, over TLS to keys alone (serve --listen)")
+		fs.String("tls-cert", "", "with --listen: the certificate (PEM); without it the daemon makes one")
+		fs.String("tls-key", "", "with --tls-cert: its key (PEM)")
+	}
 	_ = fs.Parse(args)
+	if runtime.GOOS == "linux" {
+		if err := checkRemoteFlags(fs); err != nil {
+			return err
+		}
+		return installUnitCommand(fs, c, *dir)
+	}
 	in, err := winapp.System()
 	if err != nil {
 		return err
@@ -41,7 +55,8 @@ func installCommand(args []string) error {
 	return runInstall(in, src, os.Stdout, updateInstalled(c, os.Stdout))
 }
 
-// It stops no daemon and keeps the data folder unless --remove-data is given.
+// On Windows it stops no daemon; on Linux the unit's daemon is stopped. It keeps the data folder unless
+// --remove-data is given.
 func uninstallCommand(args []string) error {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 	var c common
@@ -49,6 +64,9 @@ func uninstallCommand(args []string) error {
 	dir := fs.String("dir", "", "the install folder (default %LocalAppData%\\Programs\\durablebrowsers)")
 	removeData := fs.Bool("remove-data", false, "also delete the data folder (--data): profiles, keys, the database")
 	_ = fs.Parse(args)
+	if runtime.GOOS == "linux" {
+		return uninstallUnitCommand(c, *dir, *removeData)
+	}
 	in, err := winapp.System()
 	if err != nil {
 		return err
@@ -156,9 +174,52 @@ func daemonArgs(fs *flag.FlagSet, c common) []string {
 			}
 		case "port":
 			a = append(a, "--port", strconv.Itoa(c.port))
+		case "listen":
+			if f.Value.String() != "" {
+				a = append(a, "--listen", f.Value.String())
+			}
+		case "tls-cert", "tls-key":
+			if f.Value.String() == "" {
+				break
+			}
+			if abs, err := filepath.Abs(f.Value.String()); err == nil {
+				a = append(a, "--"+f.Name, abs)
+			}
 		}
 	})
 	return a
+}
+
+// checkRemoteFlags refuses at install what serve would refuse at every start of the unit: an address it does
+// not take, a certificate without --listen, or a certificate without its key.
+func checkRemoteFlags(fs *flag.FlagSet) error {
+	val := func(name string) string {
+		if f := fs.Lookup(name); f != nil {
+			return f.Value.String()
+		}
+		return ""
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for _, name := range []string{"listen", "tls-cert", "tls-key"} {
+		if set[name] && val(name) == "" {
+			return fmt.Errorf("--%s is empty: give it a value or leave it out", name)
+		}
+	}
+	listen, cert, key := val("listen"), val("tls-cert"), val("tls-key")
+	if listen == "" {
+		if cert != "" || key != "" {
+			return errors.New("--tls-cert and --tls-key go with --listen")
+		}
+		return nil
+	}
+	if _, err := listenAddr(listen); err != nil {
+		return err
+	}
+	if (cert == "") != (key == "") {
+		return errors.New("--tls-cert and --tls-key go together")
+	}
+	return nil
 }
 
 const startWait = 15 * time.Second

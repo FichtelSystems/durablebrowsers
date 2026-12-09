@@ -21,7 +21,6 @@ import (
 var (
 	shell32 = windows.NewLazySystemDLL("shell32.dll")
 
-	procPostMessageW           = user32.NewProc("PostMessageW")
 	procRegisterWindowMessageW = user32.NewProc("RegisterWindowMessageW")
 	procLoadIconW              = user32.NewProc("LoadIconW")
 	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
@@ -39,7 +38,6 @@ const (
 	wmEndSession  = 0x0016
 	wmLButtonUp   = 0x0202
 	wmRButtonUp   = 0x0205
-	wmApp         = 0x8000
 	wmTrayIcon    = wmApp + 1
 	wmTrayRefresh = wmApp + 2
 

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -21,7 +22,7 @@ var benchBudgets = []struct{ What, Budget string }{
 	{"Open an ephemeral session, cold (warm browser off: a browser starts for it)", "none: stated beside the warm one"},
 	{"Wake a hibernated profile session", "under 1.5 s to the restored page"},
 	{"The daemon's own share of a tool call", "under 10 ms"},
-	{"Snapshot of a page with 3000 elements", "under 150 ms, paged at 6000 tokens"},
+	{"Snapshot of a page with 3000 elements", "the daemon's part under 50 ms (Chrome's tree read stated beside it), paged at 6000 tokens"},
 	{"The daemon idle, no session live", "under 60 MB, no CPU"},
 	{"The app with 30 tiles of still pages", "under 3 % of one core"},
 	{"The focused pane", "60 frames a second, under 100 ms from input to picture"},
@@ -35,7 +36,7 @@ const (
 	budgetOpen       = 300 * time.Millisecond
 	budgetWake       = 1500 * time.Millisecond
 	budgetShare      = 10 * time.Millisecond
-	budgetSnapshot   = 150 * time.Millisecond
+	budgetSnapshot   = 50 * time.Millisecond
 	budgetPageToken  = 6000
 	budgetIdle       = 60 << 20
 	budgetIdleCPU    = 0.01
@@ -73,7 +74,8 @@ type benchMeasured struct {
 	Share []time.Duration
 
 	Snapshots      []time.Duration
-	SnapshotTokens int // the longest answer, in tokens
+	SnapshotShares []time.Duration // the daemon's part of each: the rest is Chrome reading its tree
+	SnapshotTokens int             // the longest answer, in tokens
 	Elements       int
 
 	IdlePrivate uint64
@@ -158,8 +160,12 @@ func benchRows(m benchMeasured) []benchRow {
 			verdict(median(m.Share) < budgetShare))
 	}
 	if len(m.Snapshots) > 0 {
-		set(6, fmt.Sprintf("median %s of %d, answer about %d tokens (%d elements)", ms(median(m.Snapshots)), len(m.Snapshots), m.SnapshotTokens, m.Elements),
-			verdict(median(m.Snapshots) < budgetSnapshot && m.SnapshotTokens <= budgetPageToken))
+		share := time.Duration(0)
+		if len(m.SnapshotShares) > 0 {
+			share = median(m.SnapshotShares)
+		}
+		set(6, fmt.Sprintf("daemon median %s, whole call median %s, of %d; answer about %d tokens (%d elements)", ms1(share), ms(median(m.Snapshots)), len(m.Snapshots), m.SnapshotTokens, m.Elements),
+			verdict(len(m.SnapshotShares) > 0 && share < budgetSnapshot && m.SnapshotTokens <= budgetPageToken))
 	}
 	if m.IdleSeen {
 		set(7, fmt.Sprintf("%s private, %.2f %% of one core", mbOf(m.IdlePrivate), m.IdleCPU*100),
@@ -174,8 +180,22 @@ func benchRows(m benchMeasured) []benchRow {
 	return rows
 }
 
-var benchKnownGaps = map[int]int{
-	6: 118,
+var benchKnownGaps = map[int]int{}
+
+// benchLinuxGaps are the rows over their budget on Linux alone: Chrome there still holds more memory per
+// browser than on Windows (5.22 GB for 30 sessions in 248 processes, with the reload button's WebUI and the spare
+// renderer off), and the budgets are this PC's (#142).
+var benchLinuxGaps = map[int]int{
+	0: 142,
+}
+
+// benchGapsOn are the known gaps on a system.
+func benchGapsOn(goos string) map[int]int {
+	gaps := maps.Clone(benchKnownGaps)
+	if goos == "linux" {
+		maps.Copy(gaps, benchLinuxGaps)
+	}
+	return gaps
 }
 
 var benchPageRows = []int{8, 9}

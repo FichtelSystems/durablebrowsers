@@ -51,8 +51,15 @@ func TestInstalled(t *testing.T) {
 		}
 	}
 	in := Installed(exe)
-	if in.Version != "127.0.6533.5" || in.Mod.IsZero() {
+	if in.Version != "127.0.6533.5" || in.Mod.IsZero() || in.Pending {
 		t.Errorf("Installed = %+v", in)
+	}
+	// An update the installer could not swap in, as Chrome's leaves it while a Chrome of the install runs.
+	if err := os.WriteFile(filepath.Join(dir, "new_chrome.exe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if in := Installed(exe); in.Version != "127.0.6533.5" || !in.Pending {
+		t.Errorf("Installed with new_chrome.exe beside it = %+v", in)
 	}
 	if in := Installed(filepath.Join(t.TempDir(), "chrome")); in.Version != "" || !in.Mod.IsZero() {
 		t.Errorf("Installed of nothing = %+v", in)

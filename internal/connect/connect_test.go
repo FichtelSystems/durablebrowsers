@@ -277,13 +277,21 @@ func TestCheckOfAnotherLineHidesItsSecret(t *testing.T) {
 	}
 }
 
+// sh is a word as a POSIX shell takes it: a temporary folder of Windows (`\`, `:`) is quoted, one of Linux is not.
+func sh(w string) string {
+	if strings.Trim(w, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,+@") == "" {
+		return w
+	}
+	return "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+}
+
 func TestLine(t *testing.T) {
 	w := newWorld(t)
 	ubuntu := w.target("wsl:Ubuntu")
 	got := w.c.Line(context.Background(), ubuntu)
 	file := filepath.Join(w.data, "clients", "claude-code-wsl-ubuntu.key")
-	want := "claude mcp add --scope user durablebrowsers --env 'DURABLEBROWSERS_KEY_FILE=" + file + "' --env WSLENV=DURABLEBROWSERS_KEY_FILE -- " +
-		"'/mnt/c/Program Files/durablebrowsers/durablebrowsers.exe' mcp --data '" + w.data + "' --client claude-code-wsl-ubuntu"
+	want := "claude mcp add --scope user durablebrowsers --env " + sh("DURABLEBROWSERS_KEY_FILE="+file) + " --env WSLENV=DURABLEBROWSERS_KEY_FILE -- " +
+		"'/mnt/c/Program Files/durablebrowsers/durablebrowsers.exe' mcp --data " + sh(w.data) + " --client claude-code-wsl-ubuntu"
 	if got != want {
 		t.Errorf("line:\n%s\nwant\n%s", got, want)
 	}

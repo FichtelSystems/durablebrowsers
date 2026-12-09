@@ -32,6 +32,30 @@ func pidsOf(hs []Holder) []int {
 	return out
 }
 
+// Chrome on Linux writes every process's title over its command line: /proc/<pid>/cmdline is then one string, its
+// arguments joined by spaces. Read back, the switches the holders go by are whole again, a folder with spaces too.
+func TestRetitledCommandLine(t *testing.T) {
+	for line, want := range map[string][]string{
+		"/opt/chrome/chrome --type=renderer --user-data-dir=/home/me/.durablebrowsers/profiles/p_1 --lang=en-US": {
+			"/opt/chrome/chrome", "--type=renderer", "--user-data-dir=/home/me/.durablebrowsers/profiles/p_1", "--lang=en-US"},
+		"/opt/my chrome/chrome --user-data-dir=/home/me/my data/profiles/p 1 --remote-debugging-pipe --x about:blank": {
+			"/opt/my chrome/chrome", "--user-data-dir=/home/me/my data/profiles/p 1", "--remote-debugging-pipe", "--x", "about:blank"},
+		"/opt/chrome/chrome --host-resolver-rules=MAP rebind.test 127.0.0.1 --user-data-dir=/d/p --remote-debugging-pipe": {
+			"/opt/chrome/chrome", "--host-resolver-rules=MAP rebind.test 127.0.0.1", "--user-data-dir=/d/p", "--remote-debugging-pipe"},
+		"/opt/chrome/chrome --user-data-dir=/d/two  spaces --type=zygote": {
+			"/opt/chrome/chrome", "--user-data-dir=/d/two  spaces", "--type=zygote"},
+	} {
+		if got := retitled(line); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", line, got, want)
+		}
+	}
+	// What the holders go by, from such a line.
+	args := retitled("/opt/chrome/chrome --user-data-dir=/home/me/data/profiles/p_1 --remote-debugging-pipe --no-first-run about:blank")
+	if dir, pipe, _, ok := switches(args); !ok || !pipe || dir != "/home/me/data/profiles/p_1" || kind(args) != "browser" {
+		t.Errorf("switches %q %v %v, kind %s", dir, pipe, ok, kind(args))
+	}
+}
+
 func TestHoldersMatchOnlyInsideTheDataFolder(t *testing.T) {
 	root := t.TempDir()
 	data := filepath.Join(root, "data")
@@ -74,11 +98,17 @@ func TestHoldersMatchOnlyInsideTheDataFolder(t *testing.T) {
 		)
 	}
 
-	if got := pidsOf(match(ps, data, profile)); !slices.Equal(got, []int{1001, 1002, 1005}) {
-		t.Errorf("holders of the profile: %v", got)
+	// Elsewhere a switch's name is matched in its case: 2016's --USER-DATA-DIR is no switch there, so that
+	// browser runs on the profile, with the pipe, and is a holder like 1001.
+	holders, inData := []int{1001, 1002, 1005}, []int{1001, 1002, 1005, 1003, 1004}
+	if runtime.GOOS != "windows" {
+		holders, inData = append(holders, 2016), append(inData, 2016)
 	}
-	if got := pidsOf(match(ps, data, "")); !slices.Equal(got, []int{1001, 1002, 1005, 1003, 1004}) {
-		t.Errorf("holders inside the data folder: %v", got)
+	if got := pidsOf(match(ps, data, profile)); !slices.Equal(got, holders) {
+		t.Errorf("holders of the profile: %v, want %v", got, holders)
+	}
+	if got := pidsOf(match(ps, data, "")); !slices.Equal(got, inData) {
+		t.Errorf("holders inside the data folder: %v, want %v", got, inData)
 	}
 	want := []int{1001, 1002, 1005, 2010, 2011, 2012, 2013, 2014}
 	if runtime.GOOS != "windows" {

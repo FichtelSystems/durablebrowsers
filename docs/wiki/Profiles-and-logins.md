@@ -18,6 +18,9 @@ profile cannot sleep: it closes instead.
 Chrome encrypts cookies for your Windows account, so a profile folder only works for you on this
 machine. Do not copy it to another one.
 
+A full profile runs on the installed Chrome, or on a Chrome for Testing build it is pinned to (the
+**Runs on** column of Profiles, or `durablebrowsers browsers pin`): see [Browsers](Browsers.md).
+
 ### Full and light profiles
 
 A profile has a mode, shown in the Mode column of Profiles:
@@ -67,7 +70,8 @@ ordinary session cookies; for such a site give each agent a profile of its own.
 ### Signing in once, by hand
 
 In the page, open Profiles: each profile has "Open to log in", which starts a session for you on
-that profile. Sign in by hand, then close it; the agent's next session on the profile is signed in.
+that profile with control on Both (a session starts on Agent, view only), so your keys reach the
+page. Sign in by hand, then close it; the agent's next session on the profile is signed in.
 The page also has Export (its cookies as a file in the data folder), Clone, Reset and Delete. While a
 browser runs on a profile, the buttons that would change it are greyed out: close or hibernate its
 session first; "Open to log in" then reads "Show" and shows the session that holds it.

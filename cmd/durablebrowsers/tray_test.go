@@ -15,6 +15,7 @@ import (
 
 	"github.com/FichtelSystems/durablebrowsers/internal/api"
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp/cdptest"
+	"github.com/FichtelSystems/durablebrowsers/internal/chrome/cfttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/connect"
 	"github.com/FichtelSystems/durablebrowsers/internal/connect/connecttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
@@ -51,7 +52,8 @@ func startTrayDaemon(t *testing.T) *trayDaemon {
 	}
 	srv := &api.Server{Store: st, Owner: owner, Version: "test", Page: http.NotFoundHandler(), DataDir: dir}
 	h, err := host.New(host.Config{Store: st, DataDir: dir, OnChange: srv.Changed, MaxLive: 4,
-		Launch: func(string) (host.Browser, error) { return cdptest.New(), nil }})
+		Launch:     func(string) (host.Browser, error) { return cdptest.New(), nil },
+		BuildIndex: cfttest.New(t, "131.0.6778.85", "130.0.6723.116").Index()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,8 +17,9 @@ const RenderPrefix = "base64:"
 
 var renderTools = []Tool{
 	{
-		Name:  "browser_render",
-		Title: "Render files",
+		Name:   "browser_render",
+		Hidden: []string{"dir"},
+		Title:  "Render files",
 		Description: "Show files (HTML, CSS, pictures) in a new tab without a server and take its picture. " +
 			"The tab closes after, unless keep.",
 		Schema: json.RawMessage(`{"type": "object", "required": ["files"], "properties": {

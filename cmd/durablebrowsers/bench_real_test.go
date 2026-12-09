@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,7 +45,7 @@ func TestRealBench(t *testing.T) {
 	var table bytes.Buffer
 	renderBench(&table, rows)
 	t.Logf("the budgets of docs/budgets.md, %d sessions:\n%s", sessions, table.String())
-	failures, known := holdRows(rows, benchKnownGaps)
+	failures, known := holdRows(rows, benchGapsOn(runtime.GOOS))
 	for _, k := range known {
 		t.Log(k)
 	}

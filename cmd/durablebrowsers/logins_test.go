@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FichtelSystems/durablebrowsers/internal/api"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
@@ -79,7 +80,8 @@ func TestLoginsCommand(t *testing.T) {
 	}
 }
 
-// A new owner.token signs every page out; a page that open left goes at a start either way.
+// Every start ends every login, the window's too (#108: a login is bound to the page's origin of its start);
+// a page that open left goes at a start either way.
 func TestStartSignIn(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "db"))
@@ -102,15 +104,40 @@ func TestStartSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(page, []byte("old"), 0o600)
-	again, _ := keys.LoadOwner(dir) // a start on the same token
-	if err := startSignIn(st, again, dir, log); err != nil {
+	// View links of a key and of the owner's token: neither ends with a login.
+	ws, err := st.CreateWorkspace("default", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	// A start on the same token ends the login of the page in a browser: what a stranger kept while the
-	// daemon was away is useless at the one that comes back.
-	list, _ := st.Logins(store.Now())
-	if len(list) != 1 || list[0].ID != windowLogin.ID {
-		t.Errorf("after a start on the same token: %+v, want the window's %s alone (the page's %s ended)", list, windowLogin.ID, pageLogin.ID)
+	x, err := st.CreateSession(store.Session{WorkspaceID: ws.ID, Kind: store.KindTab, State: store.StateLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _, err := keys.Mint(st, ws.ID, "board", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, maker := range []string{k.ID, ""} {
+		if _, _, err := keys.MintView(st, x.ID, maker, "", keys.ViewMaxLife, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var logs bytes.Buffer
+	again, _ := keys.LoadOwner(dir) // a start on the same token
+	if err := startSignIn(st, again, dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	// A start on the same token ends every login: what a stranger kept while the daemon was away is useless at
+	// the one that comes back, and the window signs in again at the new origin.
+	if list, _ := st.Logins(store.Now()); len(list) != 0 {
+		t.Errorf("after a start on the same token: %+v, want none (the page's %s and the window's %s ended)", list, pageLogin.ID, windowLogin.ID)
+	}
+	// And every view link (#141): a token a stranger on the port was sent shows nothing at this start.
+	if list, _ := st.ViewTokens(x.ID, store.Now()); len(list) != 0 {
+		t.Errorf("after a start: view links %+v, want none", list)
+	}
+	if !strings.Contains(logs.String(), "every view link ended") || !strings.Contains(logs.String(), "views=2") {
+		t.Errorf("the start's log does not say the view links ended: %s", logs.String())
 	}
 	if _, err := os.Stat(page); !os.IsNotExist(err) {
 		t.Errorf("a stale page stays: %v", err)

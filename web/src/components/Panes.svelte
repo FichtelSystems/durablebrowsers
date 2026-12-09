@@ -14,11 +14,13 @@
     candidates,
     keys,
     now,
+    wsName = () => '',
     onfocus,
     onshow,
     onclear,
     onnew,
   }: {
+    wsName?: (s: Session) => string;
     client: Client;
     kind: LayoutKind;
     panes: (Session | null)[];
@@ -44,6 +46,7 @@
         focused={i === focus}
         {candidates}
         {now}
+        {wsName}
         onfocus={() => onfocus(i)}
         onshow={(id) => onshow(id, i)}
         onclear={() => onclear(i)}

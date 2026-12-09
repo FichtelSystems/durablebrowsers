@@ -234,6 +234,26 @@ func TestProfileSettings(t *testing.T) {
 	}
 }
 
+func TestProfileBrowser(t *testing.T) {
+	ws := Default()
+	stored, p, err := PatchProfile(`{"motion":"off"}`, []byte(`{"browser": "131.0.6778.85"}`), ws)
+	if err != nil || p.Browser != "131.0.6778.85" || stored != `{"browser":"131.0.6778.85","motion":"off"}` {
+		t.Fatalf("a pin: %q %+v %v", stored, p, err)
+	}
+	for _, bad := range []string{`{"browser": ""}`, `{"browser": "stable"}`, `{"browser": "131"}`, `{"browser": "../131.0.6778.85"}`, `{"browser": 131}`} {
+		var e *Error
+		if _, _, err := PatchProfile(stored, []byte(bad), ws); !errors.As(err, &e) || e.Field != "browser" {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+	if stored, p, err = PatchProfile(stored, []byte(`{"browser": null}`), ws); err != nil || p.Browser != "" || stored != `{"motion":"off"}` {
+		t.Errorf("null: %q %+v %v", stored, p, err)
+	}
+	if got := EffectiveProfile(`{"browser":"stable"}`, ws); got.Browser != "" {
+		t.Errorf("a stored pin that is no version: %+v", got)
+	}
+}
+
 func TestOwnerOnlyHoldsWhatWidensReach(t *testing.T) {
 	notWidening := map[string]string{ // path: why it is not the owner's
 		"light.block": "it refuses requests of pages, it never lets one through",

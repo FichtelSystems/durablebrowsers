@@ -62,7 +62,16 @@ type Config struct {
 	MaxSessions    int
 	SharedContexts int
 	// Launch starts a browser on a profile folder.
-	Launch    func(profileDir string) (Browser, error)
+	Launch func(profileDir string) (Browser, error)
+	// LaunchPinned starts a browser on a profile folder with the Chrome for Testing build of a version, for
+	// a profile that pins one (#72). Nil means chrome.Launch on that build in the data folder, and with a
+	// Launch of the caller's, that Launch.
+	LaunchPinned func(profileDir, version string) (Browser, error)
+	// BuildIndex is where InstallBuild looks builds up and downloads them from: Chrome for Testing's own
+	// when empty.
+	BuildIndex chrome.Index
+	// BuildsDir is the folder of the Chrome for Testing builds, <data>/browsers when empty.
+	BuildsDir string
 	OnChange  func()
 	Log       *slog.Logger
 	Clock     Clock
@@ -131,6 +140,9 @@ type Host struct {
 	pool     []*aging
 
 	rec recycler
+
+	// buildMu makes an install or a removal of a Chrome for Testing build one at a time (builds.go).
+	buildMu sync.Mutex
 
 	addresses Addresses
 
@@ -301,6 +313,11 @@ type realBrowser struct{ *chrome.Process }
 func (b realBrowser) CDP() *cdp.Conn { return b.Process.Conn }
 
 func New(cfg Config) (*Host, error) {
+	// Absolute, first: the folder is compared with paths (an upload is never from it), and a browser's
+	// folder and a Chrome for Testing build under it must be absolute.
+	if abs, err := filepath.Abs(cfg.DataDir); err == nil {
+		cfg.DataDir = abs
+	}
 	if cfg.MaxLive <= 0 {
 		cfg.MaxLive = DefaultMaxLive
 	}
@@ -357,6 +374,26 @@ func New(cfg Config) (*Host, error) {
 			return chrome.Installed(path)
 		}
 	}
+	if cfg.BuildsDir == "" {
+		cfg.BuildsDir = chrome.BuildsDir(cfg.DataDir)
+	}
+	if cfg.LaunchPinned == nil && cfg.Launch != nil {
+		launch := cfg.Launch
+		cfg.LaunchPinned = func(dir, _ string) (Browser, error) { return launch(dir) }
+	}
+	if cfg.LaunchPinned == nil {
+		cfg.LaunchPinned = func(dir, version string) (Browser, error) {
+			b, err := chrome.FindBuild(cfg.BuildsDir, version)
+			if err != nil {
+				return nil, notInstalled(version)
+			}
+			p, err := chrome.Launch(chrome.Options{UserDataDir: dir, Path: b.Path})
+			if err != nil {
+				return nil, err
+			}
+			return realBrowser{p}, nil
+		}
+	}
 	if cfg.Launch == nil {
 		cfg.Launch = func(dir string) (Browser, error) {
 			p, err := chrome.Launch(chrome.Options{UserDataDir: dir})
@@ -365,11 +402,6 @@ func New(cfg Config) (*Host, error) {
 			}
 			return realBrowser{p}, nil
 		}
-	}
-	// Absolute: the folder is compared with paths (an upload is never from it), and a browser's folder
-	// under it must be absolute.
-	if abs, err := filepath.Abs(cfg.DataDir); err == nil {
-		cfg.DataDir = abs
 	}
 	if cfg.RemoveAll == nil {
 		cfg.RemoveAll = os.RemoveAll
@@ -402,6 +434,7 @@ func New(cfg Config) (*Host, error) {
 	}
 	h.sweep()
 	h.sweepReplays()
+	chrome.SweepBuilds(cfg.BuildsDir)
 	return h, nil
 }
 
@@ -1290,11 +1323,13 @@ func (h *Host) DataDir() string { return h.cfg.DataDir }
 // startBrowser runs a browser of the session's own on its profile folder and brings back the page the
 // session was on. restored tells that that page loaded.
 func (h *Host) startBrowser(ctx context.Context, x *store.Session, v page.Viewport, saved page.Tab) (*runtime, bool, error) {
-	b, err := h.launchProfile(ctx, filepath.Join(h.cfg.DataDir, "profiles", x.ProfileID))
+	pin := h.pinOf(x.ProfileID)
+	b, err := h.launchProfile(ctx, filepath.Join(h.cfg.DataDir, "profiles", x.ProfileID), pin)
 	if err != nil {
 		return nil, false, err
 	}
 	rt := &runtime{browser: b, own: true, done: make(chan struct{}), workspaceID: x.WorkspaceID, sessionID: x.ID, age: h.newAging(b)}
+	rt.age.profile, rt.age.pinned = x.ProfileID, pin
 	giveUp := func(err error) (*runtime, bool, error) {
 		ectx, cancel := context.WithTimeout(context.Background(), endWait)
 		defer cancel()

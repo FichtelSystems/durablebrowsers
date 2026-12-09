@@ -5,6 +5,7 @@ import type {
   ConnectKey,
   ConnectTarget,
   DaemonInfo,
+  PagePatch,
   EventPage,
   EventScope,
   AppLimits,
@@ -14,6 +15,8 @@ import type {
   Login,
   NewSession,
   OwnerInput,
+  Browsers,
+  BrowserBuild,
   Profile,
   ProfileCookie,
   ProfileMode,
@@ -43,7 +46,19 @@ import type {
   SiteNote,
 } from './types';
 import { applyMessage, STATE_VERSION, type Change, type Synced } from './state';
-import { daemonAddr, forgetLegacyLogin, forgetServiceWorkers, indexedKeys, newLoginKey, signSession, type HeldLogin, type KeyStore } from './signin';
+import {
+  daemonAddr,
+  forgetLegacyLogin,
+  forgetServiceWorkers,
+  importDaemonKey,
+  indexedKeys,
+  newChallenge,
+  newLoginKey,
+  signSession,
+  verifyDaemon,
+  type HeldLogin,
+  type KeyStore,
+} from './signin';
 
 export class ApiError extends Error {
   constructor(
@@ -63,10 +78,15 @@ export const SIGNED_OUT = 4401;
 
 export interface Client {
   state(): Promise<State>;
-  login(ticket: string): Promise<void>;
+  /* `daemonKey` is the key of the address that carried the ticket: the daemon's answer must name the same. */
+  login(ticket: string, daemonKey: string): Promise<void>;
   logins(): Promise<Login[]>;
   endLogin(id: string): Promise<void>;
-  watchState(on: (s: State, changes: Change[] | null) => void, lost: (isLost: boolean) => void, signedOut?: () => void): () => void;
+  /*
+   `restarted`: the ticket for the socket was refused because this page belongs to an earlier start of the
+   daemon; the watch has stopped.
+   */
+  watchState(on: (s: State, changes: Change[] | null) => void, lost: (isLost: boolean) => void, signedOut?: () => void, restarted?: () => void): () => void;
   sessions(q: { workspace?: string; state?: Session['state']; limit?: number; cursor?: string }): Promise<SessionPage>;
   createWorkspace(name: string): Promise<Workspace>;
   renameWorkspace(id: string, name: string): Promise<void>;
@@ -98,6 +118,7 @@ export interface Client {
   daemon(): Promise<DaemonInfo | null>;
   setUpdateCheck(on: boolean): Promise<DaemonInfo>;
   setWarmBrowser(on: boolean): Promise<DaemonInfo>;
+  setPage(patch: PagePatch): Promise<DaemonInfo>;
   events(scope: EventScope, page?: { limit?: number; cursor?: string }): Promise<EventPage>;
   tools(): Promise<Tool[]>;
   callTool(session: string, name: string, args: object): Promise<ToolResult>;
@@ -113,6 +134,12 @@ export interface Client {
   cloneProfile(id: string, name: string): Promise<Profile>;
   resetProfile(id: string): Promise<Profile>;
   setProfileMode(id: string, mode: ProfileMode): Promise<Profile>;
+  /* Pins a full profile to an installed Chrome for Testing build; null puts the installed Chrome back. */
+  pinProfile(id: string, version: string | null): Promise<Profile>;
+  browsers(): Promise<Browsers>;
+  /* Downloads a build (about 200 MB: the request waits a minute or a few); `fresh` is false when it was there. */
+  installBrowser(version: string): Promise<{ build: BrowserBuild; fresh: boolean }>;
+  removeBrowser(version: string): Promise<void>;
   /* Saves its cookies as a file in the data folder; answers with the file's name only. */
   exportProfile(id: string): Promise<{ file: string; workspaceId: string }>;
   deleteProfile(id: string): Promise<void>;
@@ -160,11 +187,19 @@ export interface Net {
   socket: (url: string) => WebSocket;
   origin: string;
   keys: KeyStore;
+  /* Loads the page again: in the app's window that is caught, and the window signs in at the new origin. */
+  reload: () => void;
+  /* Milliseconds between the window's reloads of a page of an earlier start; WINDOW_RELOAD without. */
+  reloadEvery?: number;
 }
 
 export const NOT_THE_DAEMON = 'not_the_daemon';
+export const STALE_ORIGIN = 'stale_origin';
 
 const RENEW_BEFORE = 60_000;
+
+/* How often the window's page of an earlier start reloads until the window signed in at the new origin. */
+export const WINDOW_RELOAD = 5_000;
 
 const browser = (): Net => {
   forgetLegacyLogin(localStorage);
@@ -174,8 +209,12 @@ const browser = (): Net => {
     socket: (url) => new WebSocket(url),
     origin: location.origin,
     keys: indexedKeys(),
+    reload: () => location.reload(),
   };
 };
+
+/* The calls of the sign-in itself: they carry nothing the owner typed, and make the login the others prove against. */
+const SIGN_IN_PATHS = ['/api/v1/owner/login', '/api/v1/owner/challenge', '/api/v1/owner/session', '/api/v1/owner/socket-ticket'];
 
 export function httpClient(net: Net = browser()): Client {
   const ws = net.origin.replace(/^http/, 'ws');
@@ -246,7 +285,8 @@ export function httpClient(net: Net = browser()): Client {
       const c = await ask('/api/v1/owner/challenge');
       if (c.res.status !== 200 || typeof c.data.nonce !== 'string') throw isError(c.data) ? daemonError(c.res, c.data) : notOurs();
       const signature = await signSession(h, c.data.nonce, addr);
-      const s = await ask('/api/v1/owner/session', { login: h.id, nonce: c.data.nonce, signature });
+      const challenge = newChallenge();
+      const s = await ask('/api/v1/owner/session', { login: h.id, nonce: c.data.nonce, signature, challenge });
       if (s.res.status !== 200 || typeof s.data.bearer !== 'string' || typeof s.data.expiresAt !== 'number') {
         if (!isError(s.data)) throw notOurs();
         if (s.res.status === 400 && (s.data.error as { code?: string }).code === 'stale_nonce') {
@@ -256,6 +296,8 @@ export function httpClient(net: Net = browser()): Client {
         if (s.res.status === 401) await forget(h);
         throw daemonError(s.res, s.data);
       }
+      // A bearer is taken only from the daemon that took the login. Not forgotten otherwise: the answer was not its.
+      if (!(await verifyDaemon(h.daemon, s.data.proof, challenge, addr))) throw notOurs();
       if (held !== h) continue;
       bearer = { value: s.data.bearer, expiresAt: s.data.expiresAt };
       return bearer.value;
@@ -285,8 +327,39 @@ export function httpClient(net: Net = browser()): Client {
     return new ApiError(res.status, e?.code ?? 'failed', e?.message ?? `the daemon answered ${res.status}`, e?.field);
   }
 
+  /*
+   Asks the daemon for its signature over a challenge of ours and checks it with the key of the login. Sends
+   nothing but the challenge, which is no secret.
+   */
+  async function proveDaemon(h: HeldLogin): Promise<void> {
+    const challenge = newChallenge();
+    const res = await net.fetch(`${net.origin}/api/v1/health?challenge=${challenge}`, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store' });
+    let data: unknown;
+    try {
+      data = await res.json();
+    } catch {
+      throw notOurs();
+    }
+    const d = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+    if (!d) throw notOurs();
+    if (res.status === 421 && isError(d) && (d.error as { code?: string }).code === STALE_ORIGIN) throw daemonError(res, d);
+    if (res.status !== 200 || !(await verifyDaemon(h.daemon, d.signature, challenge, addr))) throw notOurs();
+  }
+
+  /*
+   The one place that guards what the owner types: a call with a body (and any that changes something) is
+   handed to fetch only after the daemon proved itself with a fresh challenge, so that a stranger that took
+   over the port gets nothing. The calls of the sign-in itself are the exception.
+   */
+  const changes = (method: string, body: BodyInit | undefined) => body !== undefined || !['GET', 'HEAD'].includes(method.toUpperCase());
+
   async function send(method: string, path: string, body: BodyInit | undefined, contentType: string, signed = true): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
+      if (changes(method, body) && !SIGN_IN_PATHS.includes(path)) {
+        const h = await heldLogin();
+        if (!h) throw new ApiError(401, 'unauthorized', 'Not signed in: nothing was sent. Run `durablebrowsers open`.');
+        await proveDaemon(h);
+      }
       const headers: Record<string, string> = {};
       if (contentType) headers['Content-Type'] = contentType;
       const sent = signed ? await currentBearer() : null;
@@ -333,21 +406,66 @@ export function httpClient(net: Net = browser()): Client {
     throw refused(res, data);
   }
 
-  async function socketURL(path: string, socket: { socket: 'state' } | { socket: 'live'; session: string }): Promise<string> {
+  async function socketURL(path: string, socket: { socket: 'state' } | { socket: 'live'; session: string }): Promise<{ url: string; challenge: string }> {
     const { ticket } = await call<{ ticket: string }>('POST', '/api/v1/owner/socket-ticket', socket);
-    return `${ws}${path}${path.includes('?') ? '&' : '?'}ticket=${encodeURIComponent(ticket)}`;
+    const challenge = newChallenge();
+    return { url: `${ws}${path}${path.includes('?') ? '&' : '?'}ticket=${encodeURIComponent(ticket)}&challenge=${challenge}`, challenge };
+  }
+
+  /*
+   The handler of a socket's messages that handles none before the first one proved the daemon: that one
+   must be `{"proof": …}` over our challenge, checked with the login's daemon key. What comes while it is
+   checked waits and is handled after it, in order. A first message that is not such a proof: `fail`.
+   */
+  function proven(challenge: string, handle: (ev: MessageEvent) => void, proved: () => void, fail: () => void): (ev: MessageEvent) => void {
+    let phase: 'first' | 'checking' | 'open' | 'dead' = 'first';
+    const waiting: MessageEvent[] = [];
+    return (ev) => {
+      if (phase === 'open') return handle(ev);
+      if (phase !== 'first') {
+        if (phase === 'checking') waiting.push(ev);
+        return;
+      }
+      phase = 'checking';
+      const check = async () => {
+        const h = await heldLogin();
+        let proof: unknown;
+        try {
+          proof = typeof ev.data === 'string' ? (JSON.parse(ev.data) as { proof?: unknown } | null)?.proof : undefined;
+        } catch {
+          proof = undefined;
+        }
+        return !!h && (await verifyDaemon(h.daemon, proof, challenge, addr));
+      };
+      void check().then((ok) => {
+        if (!ok) {
+          phase = 'dead';
+          return fail();
+        }
+        phase = 'open';
+        proved();
+        for (const w of waiting.splice(0)) handle(w);
+      });
+    };
   }
 
   const unauthorized = (e: unknown) => e instanceof ApiError && e.status === 401;
 
   return {
     state: () => call('GET', '/api/v1/state'),
-    async login(ticket) {
+    async login(ticket, daemonKey) {
+      let daemon: CryptoKey;
+      try {
+        daemon = await importDaemonKey(daemonKey);
+      } catch {
+        throw notOurs();
+      }
       // A new key for every sign-in: its private half never leaves this browser, not even to the page.
       const { key, publicKey } = await newLoginKey();
-      const out = await call<{ login: { id: string } }>('POST', '/api/v1/owner/login', { ticket, madeBy: 'page', publicKey }, false);
-      if (typeof out?.login?.id !== 'string') throw notOurs();
-      const h = { id: out.login.id, key };
+      const out = await call<{ login: { id: string; madeBy?: string }; daemonKey?: unknown }>('POST', '/api/v1/owner/login', { ticket, madeBy: 'page', publicKey }, false);
+      // Only the daemon the address named may have answered: nothing is stored for any other.
+      if (typeof out?.login?.id !== 'string' || out.daemonKey !== daemonKey) throw notOurs();
+      const h: HeldLogin = { id: out.login.id, key, daemon, madeBy: out.login.madeBy === 'window' ? 'window' : 'page' };
       await net.keys.save(h);
       held = h;
       bearer = null;
@@ -394,6 +512,7 @@ export function httpClient(net: Net = browser()): Client {
     },
     setUpdateCheck: (on) => call<DaemonInfo>('PATCH', '/api/v1/daemon', { updateCheck: on }),
     setWarmBrowser: (on) => call<DaemonInfo>('PATCH', '/api/v1/daemon', { warmBrowser: on }),
+    setPage: (patch) => call<DaemonInfo>('PATCH', '/api/v1/daemon', { page: patch }),
     events(scope, page = {}) {
       const base = { session: 'sessions', project: 'projects', workspace: 'workspaces' }[scope.kind];
       const q = new URLSearchParams();
@@ -416,6 +535,10 @@ export function httpClient(net: Net = browser()): Client {
     cloneProfile: (id, name) => call('POST', `/api/v1/profiles/${encodeURIComponent(id)}/clone`, { name }),
     resetProfile: (id) => call('POST', `/api/v1/profiles/${encodeURIComponent(id)}/reset`),
     setProfileMode: (id, mode) => call('PATCH', `/api/v1/profiles/${encodeURIComponent(id)}`, { mode }),
+    pinProfile: (id, version) => call('PATCH', `/api/v1/profiles/${encodeURIComponent(id)}`, { settings: { browser: version } }),
+    browsers: () => call('GET', '/api/v1/browsers'),
+    installBrowser: (version) => call('POST', '/api/v1/browsers', { version }),
+    removeBrowser: (version) => call('DELETE', `/api/v1/browsers/${encodeURIComponent(version)}`),
     exportProfile: (id) => call('POST', `/api/v1/profiles/${encodeURIComponent(id)}/export`),
     deleteProfile: (id) => call('DELETE', `/api/v1/profiles/${encodeURIComponent(id)}`),
     restoreProfile: (id) => call('POST', `/api/v1/profiles/${encodeURIComponent(id)}/restore`),
@@ -467,7 +590,7 @@ export function httpClient(net: Net = browser()): Client {
     callTool: (session, name, args) =>
       call('POST', `/api/v1/sessions/${encodeURIComponent(session)}/tools/${encodeURIComponent(name)}`, args),
 
-    watchState(on, lost, signedOut = () => {}) {
+    watchState(on, lost, signedOut = () => {}, restarted = () => {}) {
       let stopped = false;
       let sock: WebSocket | null = null;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -475,6 +598,17 @@ export function httpClient(net: Net = browser()): Client {
       const out = () => {
         stopped = true;
         signedOut();
+      };
+      let reloads: ReturnType<typeof setInterval> | undefined;
+      const stale = async () => {
+        stopped = true;
+        restarted();
+        // The window's page is caught on a reload and signed in at the new origin; a reload the window cancels
+        // (the new daemon is not up yet, or did not prove itself) is tried again. A page in a browser stays: a
+        // stranger could send this answer.
+        if ((await heldLogin())?.madeBy !== 'window') return;
+        net.reload();
+        reloads = setInterval(() => net.reload(), net.reloadEvery ?? WINDOW_RELOAD);
       };
       const again = () => {
         if (stopped) return;
@@ -484,22 +618,19 @@ export function httpClient(net: Net = browser()): Client {
       };
       const connect = async () => {
         if (stopped) return;
-        let url: string;
+        let target: { url: string; challenge: string };
         try {
-          url = await socketURL('/api/v1/state/socket', { socket: 'state' });
+          target = await socketURL('/api/v1/state/socket', { socket: 'state' });
         } catch (e) {
+          if (e instanceof ApiError && e.code === STALE_ORIGIN) return void stale();
           return unauthorized(e) ? out() : again();
         }
         if (stopped) return;
         let synced: Synced | null = null;
         let asked = false;
-        const s = net.socket(url);
+        const s = net.socket(target.url);
         sock = s;
-        s.onopen = () => {
-          delay = 500;
-          lost(false);
-        };
-        s.onmessage = (ev) => {
+        const onData = (ev: MessageEvent) => {
           let msg: unknown;
           try {
             msg = JSON.parse(String(ev.data));
@@ -523,10 +654,24 @@ export function httpClient(net: Net = browser()): Client {
           synced = got.synced;
           on(got.synced.state, got.changes);
         };
+        // Nothing of the socket is handled before the daemon proved itself on it; a socket that cannot is a lost one.
+        s.onmessage = proven(
+          target.challenge,
+          onData,
+          () => {
+            delay = 500;
+            lost(false);
+          },
+          () => s.close(),
+        );
         s.onclose = (ev) => {
           sock = null;
           if (stopped) return;
           if (ev.code === SIGNED_OUT) return out();
+          // The daemon that proved itself on this socket may be gone, and something else may answer on its port
+          // now: the next call signs for a new bearer, and so takes the daemon's proof, before it sends or shows
+          // anything.
+          bearer = null;
           again();
         };
       };
@@ -534,6 +679,7 @@ export function httpClient(net: Net = browser()): Client {
       return () => {
         stopped = true;
         clearTimeout(timer);
+        clearInterval(reloads);
         sock?.close();
       };
     },
@@ -541,28 +687,41 @@ export function httpClient(net: Net = browser()): Client {
     live(session, width, frame, end, tabs, cursor) {
       let closed = false;
       let sock: WebSocket | null = null;
+      let proved = false;
       const query = `width=${width}${tabs ? '&tabs=1' : ''}${cursor ? '&aim=1' : ''}${cursor?.showRefs ? '&refs=1' : ''}`;
       socketURL(`/api/v1/sessions/${encodeURIComponent(session)}/live?${query}`, { socket: 'live', session }).then(
-        (url) => {
+        ({ url, challenge }) => {
           if (closed) return;
-          sock = net.socket(url);
-          sock.binaryType = 'blob';
-          sock.onmessage = (ev) => {
-            if (ev.data instanceof Blob) frame(ev.data);
-            else if (typeof ev.data === 'string') {
-              if (tabs) {
-                const list = parseTabs(ev.data);
-                if (list) return tabs(list);
+          const s = net.socket(url);
+          sock = s;
+          s.binaryType = 'blob';
+          s.onmessage = proven(
+            challenge,
+            (ev) => {
+              if (closed) return;
+              if (ev.data instanceof Blob) frame(ev.data);
+              else if (typeof ev.data === 'string') {
+                if (tabs) {
+                  const list = parseTabs(ev.data);
+                  if (list) return tabs(list);
+                }
+                if (cursor) {
+                  const aim = parseAim(ev.data);
+                  if (aim) return cursor.aim(aim);
+                  const refs = parseRefs(ev.data);
+                  if (refs) cursor.refs(refs);
+                }
               }
-              if (cursor) {
-                const aim = parseAim(ev.data);
-                if (aim) return cursor.aim(aim);
-                const refs = parseRefs(ev.data);
-                if (refs) cursor.refs(refs);
-              }
-            }
-          };
-          sock.onclose = (ev) => end(ev.code);
+            },
+            () => (proved = true),
+            () => {
+              // Not the daemon: no input goes on this socket, and it ends as a lost one does.
+              s.onclose = null;
+              s.close();
+              if (!closed) end(1006);
+            },
+          );
+          s.onclose = (ev) => end(ev.code);
         },
         (e) => {
           if (!closed) end(unauthorized(e) ? SIGNED_OUT : 1006);
@@ -575,11 +734,12 @@ export function httpClient(net: Net = browser()): Client {
           sock.close();
         }
       };
+      // What the owner does goes on the socket only after the daemon proved itself on it.
       close.send = (input: OwnerInput) => {
-        if (sock && sock.readyState === 1) sock.send(JSON.stringify(input));
+        if (sock && proved && sock.readyState === 1) sock.send(JSON.stringify(input));
       };
       close.showRefs = (on: boolean) => {
-        if (sock && sock.readyState === 1) sock.send(JSON.stringify({ refs: on }));
+        if (sock && proved && sock.readyState === 1) sock.send(JSON.stringify({ refs: on }));
       };
       return close;
     },
@@ -605,8 +765,9 @@ export async function signIn(
   loc: { hash: string; pathname: string; search: string } = location,
   hist: { replaceState(data: unknown, unused: string, url: string): void } = history,
 ): Promise<State | null> {
-  const m = /^#ticket=([0-9a-zA-Z]+)$/.exec(loc.hash);
-  if (m) hist.replaceState(null, '', loc.pathname + loc.search);
+  // The ticket comes with the key of the daemon that made it; one without is no ticket (but leaves the address).
+  const m = /^#ticket=([0-9a-zA-Z]+)&key=([A-Za-z0-9_-]+)$/.exec(loc.hash);
+  if (m || loc.hash.startsWith('#ticket=')) hist.replaceState(null, '', loc.pathname + loc.search);
   try {
     return await c.state();
   } catch (e) {
@@ -614,7 +775,7 @@ export async function signIn(
   }
   if (!m) return null;
   try {
-    await c.login(m[1]);
+    await c.login(m[1], m[2]);
     return await c.state();
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return null;

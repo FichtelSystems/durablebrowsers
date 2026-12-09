@@ -5,6 +5,7 @@
   import { ApiError, type Client } from '../lib/client';
   import { draftOf, fieldError, groups, isEmpty, isSet, settingsPatch, valueOf, type Draft } from '../lib/settings';
   import type { DaemonInfo, State, Workspace, WorkspaceDetail } from '../lib/types';
+  import BrowsersCard from './BrowsersCard.svelte';
   import Icon from './Icon.svelte';
   import Note from './Note.svelte';
   import Page from './Page.svelte';
@@ -177,6 +178,8 @@
       <dd class="mono">{daemon ? daemon.dataDir : 'the daemon does not say yet'}</dd>
     </dl>
   </section>
+
+  <BrowsersCard {client} />
 
   {#if daemon && daemon.updateCheck !== undefined}
     <section class="card daemon">

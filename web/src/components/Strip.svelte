@@ -2,33 +2,41 @@
   import Icon from './Icon.svelte';
   import Segmented from './Segmented.svelte';
   import StateDot from './StateDot.svelte';
+  import WorkspaceChip from './WorkspaceChip.svelte';
   import type { Session } from '../lib/types';
-  import { layoutKinds, layoutNames, sessionLabel, type LayoutKind } from '../lib/shell';
+  import { layoutKinds, layoutNames, sessionLabel, type LayoutChoice } from '../lib/shell';
   import { shortUrl } from '../lib/view';
 
   let {
     sessions,
     shown,
     focused,
-    kind,
+    choice,
     overview,
     busy = false,
+    wsName = () => '',
+    newTitle = 'A new session in the focused pane (n)',
     onshow,
     onnew,
-    onkind,
+    onchoice,
   }: {
     sessions: Session[];
     shown: Set<string>;
     focused: string | null;
-    kind: LayoutKind;
+    choice: LayoutChoice;
     overview: boolean;
     busy?: boolean;
+    wsName?: (s: Session) => string;
+    newTitle?: string;
     onshow: (id: string) => void;
     onnew: () => void;
-    onkind: (k: LayoutKind) => void;
+    onchoice: (c: LayoutChoice) => void;
   } = $props();
 
-  const layouts = layoutKinds.map((k) => ({ value: k, label: `Layout: ${layoutNames[k]}`, icon: `l${k}` as const }));
+  const layouts: { value: LayoutChoice; label: string; icon: `l${LayoutChoice}` }[] = [
+    { value: 'auto', label: 'Layout: Auto, a pane per session: the grid grows and shrinks with them', icon: 'lauto' },
+    ...layoutKinds.map((k) => ({ value: k, label: `Layout: ${layoutNames[k]}`, icon: `l${k}` as const })),
+  ];
 </script>
 
 <div class="strip">
@@ -45,14 +53,15 @@
       >
         <StateDot state={s.state} word={false} />
         <span class="ellipsis">{sessionLabel(s)}</span>
+        <WorkspaceChip name={wsName(s)} />
       </button>
     {/each}
-    <button class="new" title="A new session in the focused pane (n)" aria-label="New session" disabled={busy} onclick={onnew}><Icon name="plus" size={15} /></button>
+    <button class="new" title={newTitle} aria-label="New session" disabled={busy} onclick={onnew}><Icon name="plus" size={15} /></button>
   </div>
 
   {#if !overview}
     <div class="tools">
-      <Segmented label="Layout" options={layouts} value={kind} iconsOnly onchange={onkind} />
+      <Segmented label="Layout" options={layouts} value={choice} iconsOnly onchange={onchoice} />
     </div>
   {/if}
 </div>

@@ -91,7 +91,7 @@ answers does it look at `--port`:
   `durablebrowsers window` again from a terminal. When it repeats, update the WebView2 runtime (Microsoft's
   Evergreen runtime, via Windows Update or Edge's update), and stop the window's
   process (`msedgewebview2.exe` of the user data folder) if one stays. Deleting the user data folder
-  signs the window out only (its login is made again at the next start) and rules out a damaged
+  signs the window out only (it signs in again by itself) and rules out a damaged
   folder. When it still fails, send the message and `window.log` with the issue.
   A refusal of the window's size or keyboard focus does not end the window: it is a line in
   `window.log` only.
@@ -108,17 +108,29 @@ answers does it look at `--port`:
 ## A client cannot use a browser
 
 - The page says "This page opens signed in from a terminal: durablebrowsers open": its login ended.
-  Every start of the daemon ends the logins of the pages in browsers (also `update`, a reboot,
-  `stop` and `serve`), and so do `logins end`, 30 days and a new `owner.token`. Run it. The window
-  keeps its login through a restart.
-- Before you start the daemon again, close every tab of its address (`http://127.0.0.1:4330`). While
-  the daemon is down, an open tab talks to whatever program answers on that port, and what you type
-  in it goes there.
-- A page opened at `http://localhost:<port>` is signed out at once: the page signs for the address it
-  was opened at, and the daemon takes `127.0.0.1` only. Use the address `open` opens.
-- The page says "The daemon did not answer: Something else answers on the daemon's port": a program
-  that is not the daemon holds that port. The page signed and sent nothing to it. Stop that program,
-  or start the daemon and open the page anew with `durablebrowsers open`.
+  Every start of the daemon ends every login (also `update`, a reboot, `stop` and `serve`), and so do
+  `logins end`, 30 days and a new `owner.token`. Run it. The window signs itself in again.
+- The page says "The daemon started again, and this page belongs to its earlier start": every start
+  of the daemon gives the page a new address (`http://<label>.localhost:<port>`). Run
+  `durablebrowsers open`; close the old tab.
+- `http://127.0.0.1:4330` or `http://localhost:4330` in a browser says "The page is not at this
+  address": the page is only at the address `open` opens, which is new at every start of the daemon.
+  Clients and commands keep calling `127.0.0.1`.
+- An embedded view link stops after the daemon started again: the frame says "this view link has
+  ended" (the embed page that stayed open), "This view link has ended" (the old token under the new
+  address) or "The page is not at this address" (the frame reloaded on the old address). Every start
+  ends every view link, whoever made it, since a program that held the port while the daemon was away
+  may have been sent its token. Make a new one (`POST /api/v1/sessions/{id}/views`, with the key that
+  made the old one) and frame its `embed`. Have `health` prove the daemon with `keyProofs` before the
+  key goes out (`web/API.md`, `health`): right after a restart another program may hold the port.
+- `[::1]:4330 is taken by another program: a browser would reach it at the page's address ...`: the
+  daemon holds its port on `127.0.0.1` and on `[::1]`, since a browser reaches a name under `localhost`
+  on `[::1]` first. Stop the program that holds `[::1]:4330`, or start the daemon with another `--port`.
+- The page says "The daemon did not answer: Something else answers on the daemon's port ... nothing
+  was signed or sent": a program that is not the daemon answered. The page checks the daemon's
+  signature (its key of this start) at every sign-in, on every socket and before every change it sends,
+  so what you type goes to the daemon alone. Stop that program, or start the daemon and open the page
+  anew with `durablebrowsers open`.
 - 401 or "key" errors in the client: the key is wrong, revoked or expired (`durablebrowsers key ls`
   shows the end), or the line was pasted without its label. Make a key per client.
 - The client says a tool is not in its set and names the set that has it: `durablebrowsers key tools ID

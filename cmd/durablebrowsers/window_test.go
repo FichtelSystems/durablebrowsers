@@ -25,7 +25,11 @@ type inProcessDaemon struct {
 	st    *store.Store
 	token string
 	srv   *httptest.Server
+	api   *api.Server
 }
+
+// page is the page's origin of the daemon's start (#108).
+func (d *inProcessDaemon) page() string { return d.api.PageOrigin(strconv.Itoa(d.port)) }
 
 func newInProcessDaemon(t *testing.T, dir string) *inProcessDaemon {
 	t.Helper()
@@ -51,7 +55,7 @@ func newInProcessDaemon(t *testing.T, dir string) *inProcessDaemon {
 	hs.Listener.Close()
 	hs.Listener = ln
 	t.Cleanup(hs.Close)
-	return &inProcessDaemon{dir: dir, port: ln.Addr().(*net.TCPAddr).Port, st: st, token: strings.TrimSpace(string(token)), srv: hs}
+	return &inProcessDaemon{dir: dir, port: ln.Addr().(*net.TCPAddr).Port, st: st, token: strings.TrimSpace(string(token)), srv: hs, api: srv}
 }
 
 func (d *inProcessDaemon) start(t *testing.T) {
@@ -132,7 +136,7 @@ func (f *fakeWindow) parts() windowParts {
 				f.firsts, f.signInErrs = append(f.firsts, first), append(f.signInErrs, err)
 			}
 			if err == nil && !f.fails {
-				if !cfg.allow(first) {
+				if ok, again := cfg.allow(first); !ok || again {
 					f.t.Errorf("the window may not open the address it signs in at")
 				}
 				if code := pageSignsIn(f.t, first); code != 201 {
@@ -172,8 +176,8 @@ func TestWindowStartsTheDaemonAndSignsInAsWindow(t *testing.T) {
 		t.Fatalf("shown %d windows, started %v, opened %v", len(f.shown), f.browser.started, f.browser.addresses)
 	}
 	first := f.shown[0]
-	if first.origin != "http://127.0.0.1:"+strconv.Itoa(d.port) || first.profile != filepath.Join(dir, webViewFolder) {
-		t.Errorf("the window's origin %q, folder %q", first.origin, first.profile)
+	if first.daemon != "http://127.0.0.1:"+strconv.Itoa(d.port) || first.profile != filepath.Join(dir, webViewFolder) {
+		t.Errorf("the window's daemon %q, folder %q", first.daemon, first.profile)
 	}
 	if first.logFile != filepath.Join(dir, windowLogFile) {
 		t.Errorf("the window's log %q", first.logFile)
@@ -184,7 +188,7 @@ func TestWindowStartsTheDaemonAndSignsInAsWindow(t *testing.T) {
 	if first.placement != (placement{}) {
 		t.Errorf("a first window has a place: %+v", first.placement)
 	}
-	if len(f.firsts) != 1 || !regexp.MustCompile(`^`+regexp.QuoteMeta(first.origin)+`/\?v=[0-9a-f]{16}#ticket=[0-9a-f]+$`).MatchString(f.firsts[0]) {
+	if len(f.firsts) != 1 || !regexp.MustCompile(`^`+regexp.QuoteMeta(d.page())+`/\?v=[0-9a-f]{16}#ticket=[0-9a-f]+&key=[A-Za-z0-9_-]+$`).MatchString(f.firsts[0]) {
 		t.Errorf("the window opened %q", f.firsts)
 	}
 	for _, said := range []string{f.firsts[0], out.String(), errs.String()} {

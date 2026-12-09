@@ -31,6 +31,9 @@ type aging struct {
 	running string
 	path    string
 	install chrome.Install
+	// profile is the profile a browser of a session's own runs on, pinned the Chrome for Testing build it
+	// was started on, "" for the installed Chrome (#72); set before the runtime is live, never changed.
+	profile, pinned string
 
 	// The shared browser only, guarded by recycler.mu:
 	shared bool
@@ -114,11 +117,16 @@ func (h *Host) recycleFor(workspaceID string) time.Duration {
 }
 
 func (h *Host) dueWhy(a *aging, workspaceID, sessionID string) string {
+	if why := h.pinWhy(a); why != "" {
+		return why
+	}
 	if d := h.recycleFor(workspaceID); d > 0 && h.now()-a.born >= d.Milliseconds() {
 		return "the browser ran for its " + settings.Duration(d).String()
 	}
+	// An update that waits to be swapped in is not one yet: a browser started now runs the version before
+	// (chrome.Install.Pending), so replacing one would only load its pages again.
 	in := h.installed(a.path)
-	if chrome.Newer(in.Version, a.running) && (in.Version != a.install.Version || !in.Mod.Equal(a.install.Mod)) {
+	if !in.Pending && chrome.Newer(in.Version, a.running) && (in.Version != a.install.Version || !in.Mod.Equal(a.install.Mod)) {
 		return "a newer browser is installed (" + in.Version + ", it ran " + a.running + ")"
 	}
 	return h.memoryOver(sessionID, workspaceID)

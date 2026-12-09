@@ -151,8 +151,11 @@ func TestRealThirtyManagedTabs(t *testing.T) {
 	if runtime.GOOS == "windows" && tabs == 30 && top.private >= thirtyBudget {
 		t.Errorf("%.2f GB private for thirty managed tabs, over the budget of %.1f GB", float64(top.private)/1e9, thirtyBudget/1e9)
 	}
-	if len(extra) == 0 && top.byType["renderer"] > tabs+2*launched {
-		t.Errorf("%d renderers for %d tabs in %d browsers", top.byType["renderer"], tabs, launched)
+	// Chrome on Linux gave each context of a shared browser a renderer for the reload button's top-chrome WebUI
+	// and a spare one (71 for 30 tabs in 3 browsers on Chrome 158, #142); chrome.args turns both off (33), so
+	// the bound is the same on both systems.
+	if renderers := top.byType["renderer"]; len(extra) == 0 && renderers > tabs+2*launched {
+		t.Errorf("%d renderers for %d tabs in %d browsers", renderers, tabs, launched)
 	}
 
 	// Cookies: the first session signs in; the second, in the same shared browser, and the last, in

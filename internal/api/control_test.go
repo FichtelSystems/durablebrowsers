@@ -36,7 +36,7 @@ func TestControlIsTheOwnersAndShownInTheState(t *testing.T) {
 	owner := d.owner.Token()
 	s := ownerSession(t, d, "shop")
 	path := "/api/v1/sessions/" + s.ID
-	if c := controlOf(t, d, s.ID); c != "both" {
+	if c := controlOf(t, d, s.ID); c != "agent" {
 		t.Fatalf("the default control is %q", c)
 	}
 	if code := d.call("PATCH", path, d.key("agent"), map[string]string{"control": "you"}, nil); code != 403 {
@@ -52,7 +52,7 @@ func TestControlIsTheOwnersAndShownInTheState(t *testing.T) {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
-	for _, mode := range []string{"you", "agent", "both"} {
+	for _, mode := range []string{"you", "both", "agent"} {
 		var out controlRow
 		if code := d.call("PATCH", path, owner, map[string]string{"control": mode}, &out); code != 200 || out.Control != mode {
 			t.Fatalf("set %s: %d %+v", mode, code, out)

@@ -40,6 +40,7 @@ func pageSignsIn(t *testing.T, address string) int {
 		t.Fatal(err)
 	}
 	ticket, ok := strings.CutPrefix(u.Fragment, "ticket=")
+	ticket, _, _ = strings.Cut(ticket, "&key=")
 	if !ok || ticket == "" {
 		t.Fatalf("no ticket in the window's address")
 	}
@@ -97,20 +98,39 @@ func TestWindowSignsInOnlyWhereTheDaemonProvesItself(t *testing.T) {
 	d := newInProcessDaemon(t, dir)
 	d.start(t)
 	origin := d.srv.URL
+	page := d.page()
+	port := strconv.Itoa(d.port)
 	var st *stranger
 	f := &fakeWindow{t: t, webView: "150.0.3000.1", daemon: d, browser: &fake{}}
 	f.during = func(cfg windowConfig) {
-		if !cfg.allow(origin+"/") || !cfg.allow(origin+"/#sessions") {
-			t.Error("the window may not go to its own daemon's page")
+		if ok, _ := cfg.allow(page + "/"); ok {
+			t.Error("the window may go to the page before it signed in")
 		}
-		if cfg.allow("http://example.com/") || cfg.allow(strings.Replace(origin, "127.0.0.1", "localhost", 1)+"/") {
-			t.Error("the window may go to another origin")
+		first, err := cfg.signIn()
+		if err != nil || !strings.HasPrefix(first, page+"/?v=") {
+			t.Fatalf("the window signs in at %q (%v), not at the page's origin %s", first, err, page)
+		}
+		for _, a := range []string{page + "/", page + "/#sessions", first} {
+			if ok, again := cfg.allow(a); !ok || again {
+				t.Errorf("the window may not go to its own daemon's page %s", a)
+			}
+		}
+		// Not the daemon's address, where no page of it runs, nor any other.
+		for _, a := range []string{"http://example.com/", origin + "/", strings.Replace(origin, "127.0.0.1", "localhost", 1) + "/", "http://a.localhost:1/"} {
+			if ok, again := cfg.allow(a); ok || again {
+				t.Errorf("the window may go to %s (again %v)", a, again)
+			}
+		}
+		// Another name under localhost on its port, while the daemon's origin is still the window's: the window
+		// does not go there, and makes no new login for it (a start of the daemon is what moves it).
+		if ok, again := cfg.allow("http://" + strings.Repeat("ab", 16) + ".localhost:" + port + "/"); ok || again {
+			t.Errorf("another origin of the port: allowed %v, signs in again %v", ok, again)
 		}
 
 		moved := httptest.NewServer(d.srv.Config.Handler)
 		t.Cleanup(moved.Close)
 		announce(t, dir, moved.URL)
-		if cfg.allow(origin + "/") {
+		if ok, _ := cfg.allow(page + "/"); ok {
 			t.Error("the window may go to its origin after the daemon moved")
 		}
 		if _, err := cfg.signIn(); err == nil {
@@ -125,7 +145,7 @@ func TestWindowSignsInOnlyWhereTheDaemonProvesItself(t *testing.T) {
 		other.Listener = listenAgain(t, strings.TrimPrefix(origin, "http://"))
 		other.Start()
 		t.Cleanup(other.Close)
-		if cfg.allow(origin + "/") {
+		if ok, _ := cfg.allow(page + "/"); ok {
 			t.Error("the window may go to a page of the stranger's")
 		}
 	}

@@ -135,7 +135,7 @@ type loginOut struct {
 // bearer the key signed for.
 func (d *daemon) login() loginOut {
 	d.t.Helper()
-	p := newPage(d.t, d.url)
+	p := newPage(d.t, d.page)
 	var out loginOut
 	code := send(d.t, "POST", d.url+"/api/v1/owner/login", "", "", map[string]string{"ticket": ownerTicket(d.t, d.url, d.owner.Token(), nil), "publicKey": p.publicKey()}, &out)
 	if code != 201 || out.Login.ID == "" || out.Value != "" {
@@ -193,11 +193,11 @@ type heard struct {
 // whose script reads the origin's storage and uses its key.
 func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 	d := start(t, t.TempDir(), false)
-	real := d.url
+	real := d.page
 
-	// The page signed in while the daemon listened on the address that is its origin.
+	// The page signed in while the daemon listened on the port of its origin.
 	before := httptest.NewServer(d.srv.Handler())
-	origin := before.URL
+	origin := pageOf(d.srv, before.URL)
 	p := newPage(t, origin)
 	if code := p.signIn(ownerTicket(t, origin, d.owner.Token(), nil)); code != 201 {
 		t.Fatalf("sign in: %d", code)
@@ -227,7 +227,7 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 
 	before.Close()
 	got := &heard{}
-	stranger := serveOn(t, listenAgain(t, p.addr()), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	stranger := serveOn(t, listenAgain(t, strings.TrimPrefix(before.URL, "http://")), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.mu.Lock()
 		defer got.mu.Unlock()
 		got.urls = append(got.urls, r.URL.String())
@@ -255,8 +255,8 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 			io.WriteString(w, `{}`)
 		}
 	}))
-	if stranger.URL != origin {
-		t.Fatalf("the stranger is on %s, not the origin %s", stranger.URL, origin)
+	if stranger.URL != before.URL {
+		t.Fatalf("the stranger is on %s, not the origin's port %s", stranger.URL, before.URL)
 	}
 
 	// The page carries on against its origin: a call, a new bearer, its state socket, and the ticket of `open`
@@ -292,6 +292,8 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 	}
 	realAddr := strings.TrimPrefix(real, "http://")
 	refused := map[string]int{}
+	// The origin as Host names a page origin the daemon does not serve on this port: 421, before any route.
+	stale := map[string]bool{"the bearer, with the origin as Host": true, "the key's signature, with the origin as Host": true}
 	refused["the bearer the page sent"] = send(t, "GET", real+"/api/v1/owner/logins", bearers[0], "", nil, nil)
 	refused["the bearer, with the origin as Host"] = send(t, "GET", real+"/api/v1/owner/logins", bearers[0], p.addr(), nil, nil)
 	refused["the old login value of localStorage"] = send(t, "GET", real+"/api/v1/owner/logins", script.legacy, "", nil, nil)
@@ -310,8 +312,8 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 	own := newPage(t, real)
 	refused["the login ticket the page sent, with a key of the stranger's"] = send(t, "POST", real+"/api/v1/owner/login", "", "", map[string]string{"ticket": sent["ticket"], "publicKey": own.publicKey()}, nil)
 	for what, code := range refused {
-		if code != 401 {
-			t.Errorf("%s: %d at the daemon, want 401", what, code)
+		if want := 401; code != want && !(stale[what] && code == http.StatusMisdirectedRequest) {
+			t.Errorf("%s: %d at the daemon, want 401 (421 for another origin as Host)", what, code)
 		}
 	}
 
@@ -324,23 +326,35 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 		t.Errorf("a page on the daemon's address: %d", code)
 	}
 
-	// The stranger leaves and the daemon starts again on the origin's port: a new process, which knows none of
-	// the nonces, bearers and tickets of the one before, and which ends every login of a page in a browser at
-	// its start, as `serve` does.
+	// The stranger leaves and the daemon starts again on the origin's port: a new process, with a page origin of
+	// its own (#108), which knows none of the nonces, bearers and tickets of the one before, and which ends every
+	// login at its start, as `serve` does.
 	stranger.Close()
-	if _, err := keys.EndLoginsAtStart(d.st); err != nil {
+	if _, _, err := keys.EndAtStart(d.st); err != nil {
 		t.Fatal(err)
 	}
 	again := &api.Server{Store: d.st, Owner: d.owner, Version: "test", Page: http.NotFoundHandler(), MCP: http.NotFoundHandler()}
-	serveOn(t, listenAgain(t, p.addr()), again.Handler())
-	if code := send(t, "GET", origin+"/api/v1/owner/logins", bearers[0], "", nil, nil); code != 401 {
+	serveOn(t, listenAgain(t, strings.TrimPrefix(before.URL, "http://")), again.Handler())
+	if now := pageOf(again, before.URL); now == origin {
+		t.Fatalf("the daemon started again on the page's origin of its earlier start, %s", origin)
+	}
+	// The earlier origin is not the page's any more: nothing of it reaches a route.
+	if code := send(t, "GET", origin+"/api/v1/owner/logins", bearers[0], "", nil, nil); code != http.StatusMisdirectedRequest {
 		t.Errorf("the bearer the stranger kept, at the daemon started again: %d", code)
 	}
-	if code := send(t, "POST", origin+"/api/v1/owner/session", "", "", sigs[0], nil); code != 400 {
+	if code := send(t, "POST", origin+"/api/v1/owner/session", "", "", sigs[0], nil); code != http.StatusMisdirectedRequest {
 		t.Errorf("the signature the stranger kept, at the daemon started again: %d", code)
 	}
-	if _, code := p.bearer(); code != 401 {
+	if _, code := p.bearer(); code != http.StatusMisdirectedRequest {
 		t.Errorf("the kept key signing the nonce of the daemon started again: %d", code)
+	}
+	// On the new origin the kept key's login has ended, and the kept bearer is no bearer.
+	moved := &ownerPage{t: t, origin: pageOf(again, before.URL), key: p.key, login: p.login}
+	if _, code := moved.bearer(); code != 401 {
+		t.Errorf("the kept key signing for the new origin: %d", code)
+	}
+	if code := send(t, "GET", moved.origin+"/api/v1/owner/logins", bearers[0], "", nil, nil); code != 401 {
+		t.Errorf("the bearer the stranger kept, on the new origin: %d", code)
 	}
 
 	// Nothing the stranger heard or the script read is the owner's token.
@@ -355,7 +369,7 @@ func TestNothingAStrangerKeptIsReplayable(t *testing.T) {
 // 401 for a login, and a login's bearer ends with the login.
 func TestSessionsOfAPage(t *testing.T) {
 	d := start(t, t.TempDir(), false)
-	p := newPage(t, d.url)
+	p := newPage(t, d.page)
 	if code := send(t, "POST", d.url+"/api/v1/owner/login", "", "", map[string]string{"ticket": ownerTicket(t, d.url, d.owner.Token(), nil)}, nil); code != 400 {
 		t.Errorf("a login without a key: %d", code)
 	}
@@ -429,7 +443,7 @@ func TestATicketOfTheWindow(t *testing.T) {
 	if code := send(t, "POST", d.url+"/api/v1/owner/ticket", d.owner.Token(), "", map[string]string{"madeBy": "cookie"}, nil); code != 400 {
 		t.Errorf("a ticket made by neither: %d", code)
 	}
-	p := newPage(t, d.url)
+	p := newPage(t, d.page)
 	var out loginOut
 	code := send(t, "POST", d.url+"/api/v1/owner/login", "", "", map[string]string{"ticket": ownerTicket(t, d.url, d.owner.Token(), map[string]string{"madeBy": "window"}), "madeBy": "page", "publicKey": p.publicKey()}, &out)
 	if code != 201 || out.Login.MadeBy != "window" || out.Value != "" {
@@ -447,7 +461,7 @@ func TestANonceWorksOnItsOwnAddressAlone(t *testing.T) {
 	d := start(t, t.TempDir(), false)
 	a := httptest.NewServer(d.srv.Handler())
 	t.Cleanup(a.Close)
-	p := newPage(t, a.URL)
+	p := newPage(t, pageOf(d.srv, a.URL))
 	if code := p.signIn(ownerTicket(t, a.URL, d.owner.Token(), nil)); code != 201 {
 		t.Fatalf("sign in on A: %d", code)
 	}
@@ -468,7 +482,7 @@ func TestANonceWorksOnItsOwnAddressAlone(t *testing.T) {
 // A nonce may be signed for nonceLife, a bearer works for bearerLife and never past its login's end.
 func TestNoncesAndBearersEnd(t *testing.T) {
 	d := start(t, t.TempDir(), false)
-	p := newPage(t, d.url)
+	p := newPage(t, d.page)
 	if code := p.signIn(ownerTicket(t, d.url, d.owner.Token(), nil)); code != 201 {
 		t.Fatal(code)
 	}

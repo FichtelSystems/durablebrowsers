@@ -11,12 +11,14 @@ import (
 
 // It is the owner's setting, kept in memory beside the session: a sleep and a wake keep it (it is
 // about the session, not its runtime), a close forgets it, and so does a stop of the daemon, which
-// starts every session on ControlBoth again: control taken by hand is not something a restart should
-// leave locked.
+// starts every session on DefaultControl again: control taken by hand is not something a restart should
+// leave locked. By default only the agent works in a page and the owner watches.
 const (
 	ControlBoth  = "both"
 	ControlYou   = "you"
 	ControlAgent = "agent"
+
+	DefaultControl = ControlAgent
 )
 
 var ErrOwnerControl = errors.New("the owner has control of this session")
@@ -50,7 +52,7 @@ func (h *Host) Control(sessionID string) string {
 	if c := h.control[sessionID]; c != nil {
 		return c.mode
 	}
-	return ControlBoth
+	return DefaultControl
 }
 
 func (h *Host) SetControl(scope Scope, sessionID, mode string) error {
@@ -70,7 +72,7 @@ func (h *Host) SetControl(scope Scope, sessionID, mode string) error {
 	h.mu.Lock()
 	c := h.control[sessionID]
 	switch {
-	case c == nil && mode == ControlBoth:
+	case c == nil && mode == DefaultControl:
 		h.mu.Unlock()
 		return nil
 	case c == nil:
@@ -81,7 +83,7 @@ func (h *Host) SetControl(scope Scope, sessionID, mode string) error {
 	default:
 		c.mode = mode
 		close(c.changed)
-		if mode == ControlBoth {
+		if mode == DefaultControl {
 			delete(h.control, sessionID)
 		} else {
 			c.changed = make(chan struct{})

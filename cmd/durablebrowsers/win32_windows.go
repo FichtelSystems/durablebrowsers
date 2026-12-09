@@ -19,6 +19,7 @@ var (
 	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
 	procDestroyWindow       = user32.NewProc("DestroyWindow")
 	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessageW        = user32.NewProc("PostMessageW")
 	procGetMessageW         = user32.NewProc("GetMessageW")
 	procTranslateMessage    = user32.NewProc("TranslateMessage")
 	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
@@ -32,6 +33,8 @@ var (
 const (
 	wmDestroy = 0x0002
 	wmClose   = 0x0010
+	// wmApp is WM_APP, the first message of an application's own: the tray's, then the window's.
+	wmApp = 0x8000
 )
 
 const iconResource = 1

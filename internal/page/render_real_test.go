@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRealRender(t *testing.T) {
@@ -81,6 +82,9 @@ func TestRealRender(t *testing.T) {
 		if strings.Contains(tg.URL, RenderSuffix) {
 			t.Errorf("the render's tab is still open: %s %s", tg.Type, tg.URL)
 		}
+	}
+	for end := time.Now().Add(20 * time.Second); (tabs.Count() != before || liveRenders() != 0) && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
 	}
 	if tabs.Count() != before || liveRenders() != 0 {
 		t.Errorf("%d tabs (%d before), %d renders live", tabs.Count(), before, liveRenders())

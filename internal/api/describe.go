@@ -69,12 +69,28 @@ type doc struct {
 	query []param
 	// notes say what the summary leaves out, as web/API.md says it.
 	notes string
+	// remote lets a public route answer on the listener beyond loopback too (#71); a route of the owner's never
+	// does, and one that takes a key does always.
+	remote bool
+}
+
+// localOnly reports whether the route answers on loopback alone: the owner's routes, and the public ones (the
+// page's sign-in) unless remote says otherwise. On the listener beyond loopback it is 403 local_only.
+func (d doc) localOnly() bool {
+	return d.access == tokenOnly || d.access == ownerOnly || (d.access == public && !d.remote)
 }
 
 type param struct{ name, about string }
 
 // guarded puts the guard an access asks for in front of a handler.
 func (s *Server) guarded(d doc, h http.HandlerFunc) http.HandlerFunc {
+	if d.localOnly() {
+		return localOnly(s.guardedFor(d, h))
+	}
+	return s.guardedFor(d, h)
+}
+
+func (s *Server) guardedFor(d doc, h http.HandlerFunc) http.HandlerFunc {
 	if d.socket != "" {
 		return s.socketAuth(d.socket, h)
 	}
@@ -165,7 +181,9 @@ func (s *Server) openAPI() map[string]any {
 				"(the owner's token alone), app (an app key, in the workspaces it manages), key (a " +
 				"control key, in its own workspace), view (a view key, in its own workspace). Anyone " +
 				"else is 401 without a caller and 403 with one; a workspace, session or other thing " +
-				"of a workspace the caller does not reach is 404, as one that does not exist.",
+				"of a workspace the caller does not reach is 404, as one that does not exist. " +
+				"x-local-only marks a route that answers on the daemon's machine alone: on an address " +
+				"beyond loopback (serve --listen, TLS, keys alone) it is 403 local_only.",
 		},
 		"servers": []any{map[string]any{"url": "/"}},
 		"paths":   paths,
@@ -192,6 +210,9 @@ func (g *schemas) operation(method, path string, d doc) map[string]any {
 	}
 	if d.access == public {
 		op["security"] = []any{}
+	}
+	if d.localOnly() {
+		op["x-local-only"] = true
 	}
 	params := []any{}
 	for _, m := range pathParam.FindAllStringSubmatch(path, -1) {

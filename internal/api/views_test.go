@@ -75,9 +75,13 @@ func closedWith(ws *websocket.Conn) websocket.StatusCode {
 	}
 }
 
+// get fetches an address, or a path on the page's origin, where the embed page is.
 func (d *daemon) get(path string) (int, http.Header, string) {
 	d.t.Helper()
-	res, err := http.Get(d.url + path)
+	if !strings.HasPrefix(path, "http") {
+		path = d.page + path
+	}
+	res, err := http.Get(path)
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -107,7 +111,7 @@ func TestViewLink(t *testing.T) {
 	// Who may make one, and for how long.
 	v := keep(d.view(key, id, map[string]string{"for": "10m"}))
 	if v.View.SessionID != id || v.View.KeyID == "" || v.View.EndsAt-v.View.CreatedAt != (10*time.Minute).Milliseconds() ||
-		v.Embed != "/embed/"+id+"?t="+url.QueryEscape(v.Token) || !strings.HasPrefix(v.Token, "dbv_") {
+		v.Embed != d.page+"/embed/"+id+"?t="+url.QueryEscape(v.Token) || !strings.HasPrefix(v.Token, "dbv_") {
 		t.Errorf("the view token: %+v", v.View)
 	}
 	if byOwner := keep(d.view(d.login().Value, id, nil)); byOwner.View.KeyID != "" || byOwner.View.EndsAt-byOwner.View.CreatedAt != time.Hour.Milliseconds() {
@@ -135,6 +139,10 @@ func TestViewLink(t *testing.T) {
 	}
 	if h.Get("Referrer-Policy") != "no-referrer" || h.Get("Cache-Control") != "no-store" || h.Get("X-Frame-Options") != "" {
 		t.Errorf("the embed page's headers: %v", h)
+	}
+	// The embed page is on the page's origin of this start alone (#108): on the daemon's address it is not.
+	if code, _, body := d.get(d.url + strings.TrimPrefix(v.Embed, d.page)); code != http.StatusMisdirectedRequest || strings.Contains(body, "embed</title>") {
+		t.Errorf("the embed page on the daemon's address: %d", code)
 	}
 	for _, path := range []string{"/embed/" + other + "?t=" + url.QueryEscape(v.Token), "/embed/" + id, "/embed/" + id + "?t=dbv_nobody_x"} {
 		if code, _, body := d.get(path); code != 401 || strings.Contains(body, v.Token) {

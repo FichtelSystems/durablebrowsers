@@ -2,11 +2,13 @@ package host
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 
+	"github.com/FichtelSystems/durablebrowsers/internal/chrome"
 	"github.com/FichtelSystems/durablebrowsers/internal/store"
 )
 
@@ -61,6 +63,20 @@ func (h *Host) sharedBrowser(workspaceID string) (Browser, *aging, error) {
 func (h *Host) launchShared() (*aging, error) {
 	dir := filepath.Join(h.cfg.DataDir, "pool", store.NewID("", 8))
 	b, err := h.cfg.Launch(dir)
+	if errors.Is(err, chrome.ErrNoAnswer) {
+		// The first Chrome of an install that starts while none of it runs swaps in an update that waited
+		// (chrome.Install.Pending), starts itself again without the pipe and ends: once more, on a folder of
+		// its own, runs the new one. What the first left there is ended and goes with the folder.
+		h.cfg.Log.Info("a shared browser did not answer; once more", "err", err)
+		go func(dir string) {
+			if _, err := h.cfg.EndHolders(dir); err != nil {
+				h.cfg.Log.Warn("end what holds a shared browser's folder", "folder", dir, "err", err)
+			}
+			h.removeHeld(dir)
+		}(dir)
+		dir = filepath.Join(h.cfg.DataDir, "pool", store.NewID("", 8))
+		b, err = h.cfg.Launch(dir)
+	}
 	if err != nil {
 		return nil, err
 	}

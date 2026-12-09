@@ -25,8 +25,12 @@ your Windows account or an administrator's, can read your profiles: protect it l
 profile. Do not put it in a synced or shared folder. A webhook's signing key is stored as its hash in
 the database, which is the key itself: the database is as sensitive as `owner.token`.
 
-The daemon listens on `127.0.0.1` only, and refuses a request whose Host or Origin is not its own.
-No session may open the daemon's own address.
+The daemon listens on loopback only (`127.0.0.1`, and `[::1]` on the same port), and refuses a request
+whose Host or Origin is not its own. The page has an address of its own for each start of the daemon
+(`http://<label>.localhost:<port>`, the label random), so nothing another program left in a browser
+while it held the port (a cached page, a service worker, storage) is ever the page's. The daemon has a
+key of its own for each start, kept in memory only; the page checks the daemon's signature with it
+before it sends anything you typed. No session may open the daemon's own address.
 
 ## What is sent nowhere
 
@@ -45,6 +49,9 @@ What does leave the machine:
   anonymous request to `api.github.com` about 30 seconds after each start, when you turn it on and
   then every 24 hours. It carries the program's name and version, and GitHub sees this computer's
   address;
+- a Chrome for Testing download, only when you install a build ([Browsers](Browsers.md)): the list of
+  versions from `googlechromelabs.github.io` and the build from `storage.googleapis.com`, anonymous
+  requests in which Google sees this computer's address and the version you asked for;
 - your client: what an agent reads from a page goes to the model your client uses. That is the
   client's doing, not the daemon's.
 

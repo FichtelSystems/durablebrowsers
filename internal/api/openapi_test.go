@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/FichtelSystems/durablebrowsers/internal/chrome/cfttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
 	"github.com/FichtelSystems/durablebrowsers/internal/store"
@@ -125,11 +126,12 @@ func (d *daemon) world() world {
 	var t struct{ Ticket string }
 	l := d.login()
 	w.login, w.callers["login"] = l.Login.ID, l.Value
-	w.page = newPage(d.t, d.url)
+	w.page = newPage(d.t, d.page)
 	w.page.login = l.Login.ID
 	w.page.key = l.key
 	must(d.call("POST", "/api/v1/owner/ticket", owner, nil, &t), 200, "ticket")
 	w.ticket = t.Ticket
+	cfttest.Put(d.t, d.dir, walkBuild)
 
 	var other struct{ ID string }
 	must(d.call("POST", "/api/v1/workspaces", owner, map[string]any{"name": fmt.Sprint("other", n)}, &other), 201, "other workspace")
@@ -167,6 +169,9 @@ func (d *daemon) replayOf(w *world) {
 
 var walkSteps = []map[string]any{{"tool": "browser_navigate", "value": "https://example.com/"}}
 
+// walkBuild is the Chrome for Testing build every world has; the walk installs another.
+const walkBuild = "131.0.6778.85"
+
 func (w world) path(pattern string) string {
 	id := ""
 	switch {
@@ -193,7 +198,7 @@ func (w world) path(pattern string) string {
 	if strings.Contains(pattern, "/replay/pictures/") {
 		name = w.picture
 	}
-	return strings.NewReplacer("{target}", "wsl%3AUbuntu", "{id}", id, "{ws}", w.ws, "{site}", "example.com", "{name}", name, "{view}", w.view, "{pack}", "wikipedia").Replace(pattern)
+	return strings.NewReplacer("{target}", "wsl%3AUbuntu", "{id}", id, "{ws}", w.ws, "{site}", "example.com", "{name}", name, "{view}", w.view, "{pack}", "wikipedia", "{version}", walkBuild).Replace(pattern)
 }
 
 func (w world) body(method, pattern string) any {
@@ -208,6 +213,8 @@ func (w world) body(method, pattern string) any {
 		return map[string]any{"socket": "state"}
 	case "PATCH /api/v1/daemon":
 		return map[string]any{"embedOrigins": nil, "updateCheck": nil}
+	case "POST /api/v1/browsers":
+		return map[string]any{"version": "130"}
 	case "POST /api/v1/workspaces":
 		return map[string]any{"name": fmt.Sprint("made", worlds.Add(1))}
 	case "PATCH /api/v1/workspaces/{ws}":

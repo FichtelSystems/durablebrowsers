@@ -148,6 +148,7 @@ export function applyToList(l: Listed, changes: Change[], keep: (s: Session) => 
 
 export function listKeep(name: string): (s: Session) => boolean {
   if (name === 'failed') return (s) => s.state === 'failed';
+  if (name === 'all') return (s) => s.state !== 'closed';
   const ws = name.replace(/^ws:/, '');
   return (s) => s.workspaceId === ws && s.state !== 'closed';
 }
@@ -155,7 +156,7 @@ export function listKeep(name: string): (s: Session) => boolean {
 export function covered(state: State, name: string): boolean {
   const keep = listKeep(name);
   const inPage = state.sessions.filter(keep).length;
-  const total = name === 'failed' ? state.counts.failed : (state.counts.workspaces[name.replace(/^ws:/, '')]?.sessions ?? 0);
+  const total = name === 'failed' ? state.counts.failed : name === 'all' ? state.counts.sessions : (state.counts.workspaces[name.replace(/^ws:/, '')]?.sessions ?? 0);
   return inPage >= total;
 }
 

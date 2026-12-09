@@ -29,11 +29,22 @@ func (v versioned) Version() string { return v.v }
 type versions struct {
 	mu                 sync.Mutex
 	running, installed string
+	pending            bool
+	// mod is the binary's time: a swap renames a new one into place, staging puts it beside.
+	mod time.Time
+}
+
+// stage is an update the installer could not swap in: new_chrome.exe beside chrome.exe.
+func (v *versions) stage(installed string) {
+	v.mu.Lock()
+	v.installed, v.pending = installed, true
+	v.mu.Unlock()
 }
 
 func (v *versions) set(running, installed string) {
 	v.mu.Lock()
-	v.running, v.installed = running, installed
+	v.running, v.installed, v.pending = running, installed, false
+	v.mod = v.mod.Add(time.Second)
 	v.mu.Unlock()
 }
 
@@ -51,7 +62,7 @@ func (v *versions) tune(c *host.Config) {
 	c.Installed = func(string) chrome.Install {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return chrome.Install{Version: v.installed}
+		return chrome.Install{Version: v.installed, Pending: v.pending, Mod: v.mod}
 	}
 }
 
@@ -264,6 +275,29 @@ func TestNewerBinaryRecycles(t *testing.T) {
 	b.later(time.Minute)
 	if seen := b.call(x.ID); seen.Woke || b.count() != 3 {
 		t.Errorf("recycled again for an install that did not change: %d browsers", b.count())
+	}
+
+	// 129 as Chrome's installer leaves it while a Chrome of the install runs: new_chrome.exe beside the
+	// binary. A browser started now runs 128 still, so nothing is replaced until the swap.
+	v.set("128.0.0.0", "128.0.0.0")
+	b.later(time.Minute)
+	if seen := b.call(x.ID); !seen.Woke || b.count() != 4 {
+		t.Fatalf("not recycled for 128 once it was swapped in: %d browsers", b.count())
+	}
+	v.stage("129.0.0.0")
+	for range 2 {
+		b.later(time.Minute)
+		if seen := b.call(x.ID); seen.Woke || b.count() != 4 {
+			t.Fatalf("recycled for an update that waits to be swapped in: %d browsers", b.count())
+		}
+	}
+	v.set("129.0.0.0", "129.0.0.0")
+	b.later(time.Minute)
+	if seen := b.call(x.ID); !seen.Woke || b.count() != 5 {
+		t.Fatalf("not recycled once 129 was swapped in: %d browsers", b.count())
+	}
+	if !b.hasEvent(x.ID, "recycled: a newer browser is installed (129.0.0.0, it ran 128.0.0.0)") {
+		t.Error("no event of the recycle for 129")
 	}
 }
 

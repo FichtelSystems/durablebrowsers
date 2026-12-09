@@ -1,21 +1,24 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import Live from './Live.svelte';
+  import Shutter from './Shutter.svelte';
   import Spinner from './Spinner.svelte';
-  import { TILE_WIDTH } from '../lib/live';
+  import { TILE_MAX } from '../lib/live';
   import StateDot from './StateDot.svelte';
+  import WorkspaceChip from './WorkspaceChip.svelte';
   import type { Client } from '../lib/client';
   import type { Session } from '../lib/types';
+  import { sessionBrowserText } from '../lib/browsers';
   import { sizeText } from '../lib/profiles';
   import { ago, lightWhy, lightWords, routeHash, shortUrl } from '../lib/view';
 
-  let { client, session, now }: { client: Client; session: Session; now: number } = $props();
+  let { client, session, now, wsName = '' }: { client: Client; session: Session; now: number; wsName?: string } = $props();
 </script>
 
 <a class="tile {session.state}" href={routeHash({ view: 'session', id: session.id })}>
   <div class="picture">
     {#if session.state === 'live'}
-      <Live {client} session={session.id} width={TILE_WIDTH} />
+      <Live {client} session={session.id} max={TILE_MAX} />
     {:else if session.state === 'starting'}
       <div class="still"><Spinner label="Starting" /><span>Starting a browser…</span></div>
     {:else}
@@ -27,6 +30,7 @@
     {#if session.light}
       <span class="light chip" title={lightWhy(session.light)}><Icon name="light" size={11} />Light · {lightWords(session.light)}</span>
     {/if}
+    <Shutter event={session.lastEvent} />
     <span class="profile chip" title={session.profile ? 'Profile: its logins are kept' : 'No profile: nothing is kept when it closes'}>
       {#if session.profile}<Icon name="profile" size={11} />{/if}{session.profile || 'ephemeral'}
     </span>
@@ -35,6 +39,7 @@
     <div class="line">
       <StateDot state={session.state} word={false} />
       <span class="ellipsis title">{session.title || session.name || 'No page yet'}</span>
+      <WorkspaceChip name={wsName} />
     </div>
     <div class="ellipsis url mono">{session.url && session.url !== 'about:blank' ? shortUrl(session.url) : session.id}</div>
     <div class="line meta">
@@ -42,6 +47,7 @@
       {#if session.memory}<span class="mono" title="What its browser's processes hold: private memory">{sizeText(session.memory)}</span>{/if}
       <span class="when">{ago(session.lastUsedAt, now)}</span>
     </div>
+    {#if session.browser}<div class="ellipsis browser" title="The browser it runs on">{sessionBrowserText(session.browser)}</div>{/if}
     {#if session.lastAction}<div class="ellipsis mono action">{session.lastAction}</div>{/if}
   </div>
 </a>
@@ -184,6 +190,7 @@
     flex: none;
   }
 
+  .browser,
   .action {
     color: var(--text-3);
     font-size: 11px;

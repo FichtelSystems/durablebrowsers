@@ -585,7 +585,7 @@ func (s *Server) addrRefused(a netip.Addr, port string, allowPrivate bool) strin
 	if kind == address.Metadata {
 		return whyMetadata
 	}
-	if (a.IsLoopback() || a.IsUnspecified()) && s.selfPort(port) {
+	if ((a.IsLoopback() || a.IsUnspecified()) && s.selfPort(port)) || s.selfAddr(a, port) {
 		return whySelf
 	}
 	if a.IsUnspecified() || a.IsMulticast() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
@@ -595,6 +595,24 @@ func (s *Server) addrRefused(a netip.Addr, port string, allowPrivate bool) strin
 		return whyPrivate
 	}
 	return ""
+}
+
+// selfAddr reports whether an address on a port is one the daemon serves on by its IP address: the address beyond
+// loopback (serve --listen), in any form of it.
+func (s *Server) selfAddr(a netip.Addr, port string) bool {
+	if s.Tools == nil {
+		return false
+	}
+	for _, self := range s.Tools.Self {
+		host, p, err := net.SplitHostPort(self)
+		if err != nil || p != port {
+			continue
+		}
+		if b, err := netip.ParseAddr(host); err == nil && address.Unembed(b) == a {
+			return true
+		}
+	}
+	return false
 }
 
 // selfPort reports whether a port is one the daemon serves on.

@@ -39,6 +39,28 @@ func EmbedPage() []byte {
 	return []byte(embedPlaceholder)
 }
 
+const notHere = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>durablebrowsers</title>
+<h1>durablebrowsers</h1>
+<p>The page is not at this address. It has an address of its own for each start of the daemon, which
+<code>durablebrowsers open</code> opens signed in, and the app's window signs in by itself.</p>`
+
+// notHerePolicy runs nothing: the answer is text.
+const notHerePolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// NotHere answers a request for the page on an address that is not the page's origin of this start of the
+// daemon (#108): 127.0.0.1 and localhost, where commands and clients call, and the origin of an earlier start.
+// 421: the daemon does not serve the page for this name.
+func NotHere(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", notHerePolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusMisdirectedRequest)
+	_, _ = w.Write([]byte(notHere))
+}
+
 func fresh(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Clear-Site-Data", `"cache"`)

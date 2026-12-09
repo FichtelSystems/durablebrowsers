@@ -26,6 +26,7 @@ var (
 	procSetWindowPos                  = user32.NewProc("SetWindowPos")
 	procFindWindowW                   = user32.NewProc("FindWindowW")
 	procIsIconic                      = user32.NewProc("IsIconic")
+	procIsWindowVisible               = user32.NewProc("IsWindowVisible")
 	procGetClientRect                 = user32.NewProc("GetClientRect")
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procGetDpiForWindow               = user32.NewProc("GetDpiForWindow")
@@ -127,7 +128,6 @@ type win struct {
 	failed   error
 	last     placement
 	cfg      windowConfig
-	origin   string
 	step     string // what the window is doing with WebView2, for a failure's message
 	log      *os.File
 	soft     map[string]bool
@@ -187,6 +187,13 @@ func (w *win) resize() {
 // nothing else.
 func (w *win) focus() {
 	if !w.ready {
+		return
+	}
+	// MoveFocus refuses (E_INVALIDARG) a window that is minimized or hidden.
+	if iconic, _, _ := procIsIconic.Call(w.hwnd); iconic != 0 {
+		return
+	}
+	if visible, _, _ := procIsWindowVisible.Call(w.hwnd); visible == 0 {
 		return
 	}
 	if err := w.chromium.GetController().MoveFocus(edge.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); err != nil {
@@ -250,7 +257,7 @@ func showWindow(cfg windowConfig) (placement, error) {
 		procSetProcessDpiAwarenessContext.Call(dpiPerMonitorAwareV2)
 	}
 
-	w := &win{cfg: cfg, origin: cfg.origin}
+	w := &win{cfg: cfg}
 	theWindow = w
 	w.log = openWindowLog(cfg.logFile)
 	w.logf("the window starts, pid %d, user data folder %s", os.Getpid(), cfg.profile)
@@ -445,6 +452,9 @@ func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		procSetWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 		w.scale()
 		return 0
+	case wmSignInAgain:
+		w.signInAgain()
+		return 0
 	case wmClose:
 		w.keep()
 		procDestroyWindow.Call(hwnd)
@@ -520,18 +530,46 @@ func newComHandler(iid windows.GUID, invoke any) *comHandler {
 
 // A navigation of the daemon's origin goes on only when the daemon proves, now, that it answers there
 // (windowConfig.allow): a stranger that took the port while the daemon was away never has a page of
-// its own loaded in the window.
+// its own loaded in the window. One to the page's origin of an earlier start of the daemon is cancelled too,
+// and the window signs in at the new one, from its loop.
 func navigationStarting(_, _ uintptr, args unsafe.Pointer) uintptr {
 	var uri *uint16
-	allowed := false
+	allowed, again := false, false
 	if comCall(args, vtNavigationStartingGetURI, uintptr(unsafe.Pointer(&uri))) == nil && uri != nil {
-		allowed = theWindow.cfg.allow(windows.UTF16PtrToString(uri))
+		allowed, again = theWindow.cfg.allow(windows.UTF16PtrToString(uri))
 		windows.CoTaskMemFree(unsafe.Pointer(uri))
 	}
 	if !allowed {
 		_ = comCall(args, vtNavigationStartingPutCancel, 1)
 	}
+	if again {
+		procPostMessageW.Call(theWindow.hwnd, wmSignInAgain, 0, 0)
+	}
 	return 0
+}
+
+// wmSignInAgain asks the window to sign in at the page's origin of the daemon's new start.
+const wmSignInAgain = wmApp + 16
+
+// signInAgain opens the page at the daemon's new origin with a new window ticket: the daemon started again, and
+// the page of its earlier start reloaded (allow's again).
+func (w *win) signInAgain() {
+	if !w.ready {
+		return
+	}
+	address, err := w.cfg.signIn()
+	if err != nil {
+		w.logf("the window could not sign in at the daemon's new address: %v", err)
+		return
+	}
+	view, err := w.chromium.GetController().GetCoreWebView2()
+	if err != nil {
+		w.logf("the window could not sign in at the daemon's new address: %v", err)
+		return
+	}
+	if err := view.Navigate(address); err != nil {
+		w.logf("the window could not open the daemon's new address: %v", err)
+	}
 }
 
 func newWindowRequested(_, _ uintptr, args unsafe.Pointer) uintptr {

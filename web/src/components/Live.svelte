@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { attachLive, type Attached, type LiveStatus } from '../lib/live';
+  import { attachLive, FIRST_RATIO, liveWidth, PANE_MAX, type Attached, type LiveStatus } from '../lib/live';
   import type { Client } from '../lib/client';
   import { buttonInput, compositionInput, keyInput, moveInput, rateLimited, textInput, wheelInput } from '../lib/input';
   import type { AgentAim, RefsMessage } from '../lib/cursor';
@@ -11,7 +11,7 @@
   let {
     client,
     session,
-    width,
+    max = PANE_MAX,
     interactive = false,
     viewOnly = false,
     ontabs,
@@ -21,7 +21,7 @@
   }: {
     client: Client;
     session: string;
-    width: number;
+    max?: number;
     interactive?: boolean;
     viewOnly?: boolean;
     ontabs?: (tabs: LiveTab[]) => void;
@@ -39,12 +39,45 @@
   const wantsTabs = $derived(!!ontabs);
   const works = $derived(interactive && !viewOnly);
 
+  // The picture fills its box at the page's ratio; the width asked of the daemon follows the box (in
+  // device pixels, in steps, a moment after it settles), so a focus or a resize never changes the
+  // picture's shown size.
+  let box: HTMLDivElement | undefined = $state();
+  let boxWidth = $state(0);
+  let boxHeight = $state(0);
+  let ratio = $state(FIRST_RATIO);
+  let width = $state(0);
+  const wanted = $derived(boxWidth > 0 ? liveWidth(boxWidth, boxHeight, ratio, window.devicePixelRatio, max) : 0);
+  const measured = $derived(width > 0);
+
+  $effect(() => {
+    if (!box) return;
+    const seen = new ResizeObserver((entries) => {
+      const r = entries[entries.length - 1].contentRect;
+      boxWidth = r.width;
+      boxHeight = r.height;
+    });
+    seen.observe(box);
+    return () => seen.disconnect();
+  });
+
+  $effect(() => {
+    const w = wanted;
+    if (!w || w === untrack(() => width)) return;
+    if (!untrack(() => width)) {
+      width = w;
+      return;
+    }
+    const t = setTimeout(() => (width = w), 400);
+    return () => clearTimeout(t);
+  });
+
   // The width is a resize of it (below), so that a change of size does not blank the picture.
   $effect(() => {
-    if (!canvas) return;
+    if (!canvas || !measured) return;
     const tabs = wantsTabs ? (t: LiveTab[]) => ontabs?.(t) : undefined;
     const hooks = cursor ? { aim: (a: AgentAim) => overlay?.aim(a), refs: (r: RefsMessage) => overlay?.refs(r) } : undefined;
-    const live = attachLive(canvas, client, session, untrack(() => width), (s) => (status = s), tabs, hooks);
+    const live = attachLive(canvas, client, session, untrack(() => width), (s) => (status = s), tabs, hooks, (w, h) => (ratio = w / h));
     live.showRefs(untrack(() => showRefs));
     attached = live;
     send = live.send;
@@ -181,7 +214,7 @@
   }
 </script>
 
-<div class="live" class:owner={interactive} class:viewonly={interactive && viewOnly}>
+<div class="live" bind:this={box} style:--ratio={ratio} class:owner={interactive} class:viewonly={interactive && viewOnly}>
   {#if interactive}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <canvas
@@ -235,12 +268,14 @@
     width: 100%;
     height: 100%;
     background: var(--bg);
+    container-type: size;
   }
 
   canvas {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+    width: min(100cqw, 100cqh * var(--ratio));
+    height: auto;
+    aspect-ratio: var(--ratio);
     opacity: 0;
   }
 
@@ -286,6 +321,13 @@
     background: var(--surface);
     font-size: 11px;
     pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  /* View only is the default: say it when the pointer is on the page, not over every pane's picture. */
+  .live:hover .badge {
+    opacity: 1;
   }
 
   .wait {

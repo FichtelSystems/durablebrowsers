@@ -105,6 +105,35 @@ func switches(args []string) (dir string, pipe, ioPipes, ok bool) {
 	return dir, pipe, ioPipes, n == 1
 }
 
+// retitled reads back a command line that a process wrote over its own: Chrome on Linux sets every process's
+// title (the browser's too) to its arguments joined by spaces, unquoted, so /proc/<pid>/cmdline is one string. A
+// word before the first switch belongs to the program's path; a word after a switch with a value ("=") continues
+// that value ("--user-data-dir=/home/me/my profiles/p_1"); any other word is an argument of its own
+// ("about:blank"). A value that holds " -" cannot be read back; none of the daemon's folders does.
+func retitled(line string) []string {
+	var args []string
+	for _, w := range strings.Split(line, " ") {
+		n := len(args)
+		switch {
+		case n == 0:
+			args = append(args, w)
+		case w == "":
+			// Two spaces: a value or the program's path with a space in it ends in one.
+			args[n-1] += " "
+		case strings.HasPrefix(w, "-"):
+			args = append(args, w)
+		case n == 1 || strings.HasSuffix(args[n-1], " ") || (strings.HasPrefix(args[n-1], "-") && strings.Contains(args[n-1], "=")):
+			args[n-1] += " " + w
+		default:
+			args = append(args, w)
+		}
+	}
+	for i := range args {
+		args[i] = strings.TrimSuffix(args[i], " ")
+	}
+	return args
+}
+
 func inside(path, folder string) bool {
 	if !filepath.IsAbs(path) || !filepath.IsAbs(folder) {
 		return false

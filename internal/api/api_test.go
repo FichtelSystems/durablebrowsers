@@ -30,6 +30,7 @@ import (
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp"
 	"github.com/FichtelSystems/durablebrowsers/internal/cdp/cdptest"
 	"github.com/FichtelSystems/durablebrowsers/internal/chrome"
+	"github.com/FichtelSystems/durablebrowsers/internal/chrome/cfttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/connect"
 	"github.com/FichtelSystems/durablebrowsers/internal/connect/connecttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/fixture"
@@ -42,8 +43,10 @@ import (
 )
 
 type daemon struct {
-	t      *testing.T
-	url    string
+	t   *testing.T
+	url string
+	// page is the page's origin of this start (#108): http://<label>.localhost:<port>.
+	page   string
 	dir    string
 	st     *store.Store
 	h      *host.Host
@@ -103,6 +106,8 @@ func (b realBrowser) CDP() *cdp.Conn { return b.Conn }
 
 var tuneHost func(*host.Config)
 
+var tuneServer func(*api.Server)
+
 func start(t *testing.T, dir string, real bool) *daemon {
 	t.Helper()
 	d := &daemon{t: t, dir: dir}
@@ -128,7 +133,8 @@ func start(t *testing.T, dir string, real bool) *daemon {
 	d.quit = make(chan struct{})
 	srv.Quit = func() { close(d.quit) }
 	d.clock = host.NewFakeClock(time.Now())
-	cfg := host.Config{Log: log, Store: d.st, DataDir: dir, OnChange: srv.Changed, MaxLive: 4, Clock: d.clock}
+	cfg := host.Config{Log: log, Store: d.st, DataDir: dir, OnChange: srv.Changed, MaxLive: 4, Clock: d.clock,
+		BuildIndex: cfttest.New(t, "131.0.6778.85", "130.0.6723.116").Index()}
 	if real {
 		cfg.Launch = func(profileDir string) (host.Browser, error) {
 			p, err := chrome.Launch(chrome.Options{UserDataDir: profileDir, Args: []string{"--host-resolver-rules=MAP rebind.test 127.0.0.1"}})
@@ -162,6 +168,9 @@ func start(t *testing.T, dir string, real bool) *daemon {
 	reg.Secrets = secrets.New(d.st, sealer)
 	srv.Secrets = reg.Secrets
 	srv.Host, srv.Tools, srv.MCP = d.h, reg, mcpserver.New(reg, d.st, "test")
+	if tuneServer != nil {
+		tuneServer(srv)
+	}
 	handler := srv.Handler()
 	d.http = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.UserAgent(), "Go-http-client") {
@@ -175,6 +184,7 @@ func start(t *testing.T, dir string, real bool) *daemon {
 		d.mu.Unlock()
 	}))
 	d.url = d.http.URL
+	d.page = pageOf(srv, d.url)
 	reg.Self = []string{strings.TrimPrefix(d.url, "http://")}
 	t.Cleanup(d.stop)
 	return d
@@ -442,7 +452,7 @@ func TestOwnerSignsIn(t *testing.T) {
 		_ = json.NewDecoder(res.Body).Decode(&out)
 		return res.StatusCode, out
 	}
-	p := newPage(t, d.url)
+	p := newPage(t, d.page)
 	if code, _ := login(map[string]string{"ticket": tk.Ticket, "madeBy": "cookie", "publicKey": p.publicKey()}); code != 400 {
 		t.Errorf("a login made by neither the page nor the window: %d", code)
 	}

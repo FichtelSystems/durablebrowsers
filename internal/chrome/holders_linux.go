@@ -36,8 +36,13 @@ func cmdline(pid int) []string {
 	if err != nil || len(data) == 0 {
 		return nil
 	}
+	parts := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
+	if len(parts) == 1 && bytes.Contains(parts[0], []byte(" --")) {
+		// Chrome set its title: one string of its arguments (retitled).
+		return retitled(string(parts[0]))
+	}
 	var args []string
-	for _, a := range bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0}) {
+	for _, a := range parts {
 		args = append(args, string(a))
 	}
 	return args

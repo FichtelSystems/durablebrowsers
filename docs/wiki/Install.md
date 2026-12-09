@@ -97,11 +97,56 @@ use is named ("could not remove ... (in use)") and can be deleted afterwards. It
 folder, with your profiles and keys, and says so. `durablebrowsers uninstall --remove-data`
 deletes it too: the profiles, the keys and the database.
 
-## Not on Windows
+## Linux
 
-`install`, `uninstall` and `tray` are Windows only. Elsewhere `install` says
-"install and uninstall are for Windows; a Linux user unit is planned" (after 1.0: a systemd unit is not
-built yet). `serve`, `open`, `key`, `doctor` and the rest work as on Windows.
+`durablebrowsers install` makes the daemon a systemd user unit. It first asks your systemd
+(`systemctl --user show-environment`); when that does not answer it stops and writes nothing. Then it:
+
+- copies the running program to `~/.local/bin/durablebrowsers` (`--dir` names another folder), by
+  writing a temporary file and renaming it over the old one, so a program that runs is replaced safely;
+- writes `~/.config/systemd/user/durablebrowsers.service` (under `$XDG_CONFIG_HOME` when it is set). The
+  unit runs `durablebrowsers serve` with the `--data`, `--port`, `--listen`, `--tls-cert` and
+  `--tls-key` you gave `install` and nothing else, so a default is not written into it
+  (`--listen` lets agents on other machines in: [Other machines](Other-machines.md));
+  The same line is in the unit as a comment, `# durablebrowsers-args: [...]`. Running `install` again (the
+  way to update) keeps those arguments unless you give `--data`, `--port`, `--listen`, `--tls-cert` or
+  `--tls-key` anew, and says so; given any of them, the ones you give are the whole set. A unit from
+  before that comment, or one whose line does not read, is written afresh from the flags you give, and
+  `install` says it could not read the old arguments;
+- runs `daemon-reload` and `enable`, so the daemon starts when you log in;
+- starts the unit and waits until the daemon answers. When the unit already runs (an install over
+  an install) it restarts it instead, so the new program runs; sessions with a profile sleep and wake on
+  their next call. When a daemon that the unit did not start already answers on the data folder, it is
+  left running and `install` says how to hand it to the unit:
+  `durablebrowsers stop && systemctl --user start durablebrowsers`.
+
+The unit stops the daemon with SIGTERM alone (`KillMode=mixed`): the daemon closes its browsers itself,
+which writes their cookies to the profiles, and systemd ends what is left only after that. A daemon
+that cannot start (its port or data folder is taken) is tried five times in two minutes and then left
+alone. `systemctl --user status durablebrowsers` shows how it is.
+
+`install` also says when `~/.local/bin` is not on your PATH, with the line to add.
+
+A user's services run while the user is logged in. `loginctl enable-linger $USER` keeps the daemon
+running without a login.
+
+WSL needs systemd switched on: put `[boot]` and `systemd=true` into `/etc/wsl.conf`, then run
+`wsl --shutdown` from Windows. Without it `install` fails and writes nothing; run
+`durablebrowsers serve` yourself.
+
+To update, run `install` again from the new program: it replaces the installed one and restarts the unit
+on it.
+
+`durablebrowsers uninstall` runs `disable --now` (the daemon stops as `durablebrowsers stop` does: sessions
+with a profile sleep), removes the unit file and the installed program, and reloads systemd. It does
+each step it can and names each that failed. Without a unit file it says no unit was installed and still
+removes the program. The data folder is kept, with your profiles and keys; `--remove-data` deletes it
+too (not after a step failed: a daemon may still use it).
+
+The daemon on Linux runs headless browsers: no window and no tray. `durablebrowsers open` opens the page
+in your own browser. `tray` and the window are Windows only; `serve`, `open`, `key`, `doctor` and the rest
+work as on Windows. Elsewhere (macOS and the rest) `install` and `uninstall` say they are for Windows
+and Linux.
 
 ## Not built yet
 

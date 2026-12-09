@@ -48,7 +48,7 @@ func ended(t *testing.T, got <-chan callEnd) callEnd {
 func TestControlYouHoldsAgentCallsUntilItIsGivenBack(t *testing.T) {
 	b := setup(t, 4)
 	x := b.open("a", "gitlab")
-	if c := b.h.Control(x.ID); c != host.ControlBoth {
+	if c := b.h.Control(x.ID); c != host.ControlAgent {
 		t.Fatalf("the default control is %q", c)
 	}
 	if err := b.h.SetControl(host.Everywhere(), x.ID, host.ControlYou); err != nil {
@@ -95,23 +95,23 @@ func TestControlYouRefusesACallThatWaitedItsTime(t *testing.T) {
 func TestControlSurvivesSleepAndIsForgottenOnClose(t *testing.T) {
 	b := setup(t, 4)
 	x := b.open("a", "gitlab")
-	if err := b.h.SetControl(host.Everywhere(), x.ID, host.ControlAgent); err != nil {
+	if err := b.h.SetControl(host.Everywhere(), x.ID, host.ControlBoth); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.h.Close(host.Everywhere(), x.ID, true, "paused by the owner"); err != nil {
 		t.Fatal(err)
 	}
-	if c := b.h.Control(x.ID); c != host.ControlAgent {
+	if c := b.h.Control(x.ID); c != host.ControlBoth {
 		t.Errorf("after the sleep the control is %q", c)
 	}
 	b.call(x.ID)
-	if c := b.h.Control(x.ID); c != host.ControlAgent {
+	if c := b.h.Control(x.ID); c != host.ControlBoth {
 		t.Errorf("after the wake the control is %q", c)
 	}
 	if err := b.h.Close(host.Everywhere(), x.ID, false, "closed"); err != nil {
 		t.Fatal(err)
 	}
-	if c := b.h.Control(x.ID); c != host.ControlBoth {
+	if c := b.h.Control(x.ID); c != host.ControlAgent {
 		t.Errorf("after the close the control is %q", c)
 	}
 	if err := b.h.SetControl(host.Everywhere(), x.ID, host.ControlYou); !errors.Is(err, host.ErrClosed) {

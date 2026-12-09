@@ -69,11 +69,7 @@ func RegisterLogin(st *store.Store, madeBy string, spki []byte, addr string) (st
 	return l, nil
 }
 
-func EndLoginsAtStart(st *store.Store) ([]string, error) {
-	return st.RevokeLoginsMadeBy(MadeByPage)
-}
-
-// The daemon checks it with the address it listens on, never one the request names.
+// The daemon checks it with its own address (the page's origin of this start), never one the request names.
 func SessionMessage(id, nonce, addr string) []byte {
 	return []byte(sessionDomain + id + "\x00" + nonce + "\x00" + addr)
 }

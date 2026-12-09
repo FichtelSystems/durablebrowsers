@@ -54,6 +54,29 @@ func TestViewTokens(t *testing.T) {
 	if err := s.CreateViewToken(ViewToken{ID: "v_two", SessionID: x.ID, Hash: []byte("h"), CreatedAt: now, EndsAt: now + 1000}); err != nil {
 		t.Fatal(err)
 	}
+	// Ending them all counts those that still show (not one already revoked or past its end), and ends the one past
+	// its end as well: a clock set back after the start would make it show again.
+	if err := s.CreateViewToken(ViewToken{ID: "v_past", SessionID: x.ID, Hash: []byte("h"), CreatedAt: now - 2000, EndsAt: now - 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RevokeAllViewTokens(now); err != nil || n != 1 {
+		t.Errorf("ended all: %d %v, want 1 (v_two)", n, err)
+	}
+	if got, _ := s.ViewToken("v_two"); got.Valid(now) || got.RevokedAt != now {
+		t.Errorf("a token that showed, after all ended: %+v", got)
+	}
+	if got, _ := s.ViewToken("v_past"); got.RevokedAt != now || got.Valid(now-1500) {
+		t.Errorf("a token past its end shows when the clock goes back: %+v", got)
+	}
+	if n, err := s.RevokeAllViewTokens(now); err != nil || n != 0 {
+		t.Errorf("ended all again: %d %v, want 0", n, err)
+	}
+	if err := s.CreateViewToken(ViewToken{ID: "v_after", SessionID: x.ID, Hash: []byte("h"), CreatedAt: now, EndsAt: now + 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ViewToken("v_after"); !got.Valid(now) {
+		t.Errorf("a token made after all ended: %+v", got)
+	}
 	if err := s.SetState(x.ID, StateClosed, "done"); err != nil {
 		t.Fatal(err)
 	}

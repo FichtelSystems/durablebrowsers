@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Counts, Workspace } from '../lib/types';
+  import { ALL } from '../lib/view';
   import Badge from './Badge.svelte';
   import Icon from './Icon.svelte';
 
@@ -13,8 +14,10 @@
 
   let open = $state(false);
   let box = $state<HTMLElement>();
+  const all = $derived(current === ALL);
   const here = $derived(workspaces.find((w) => w.id === current));
-  const failed = $derived(workspaces.reduce((n, w) => (w.id === current ? n : n + (counts[w.id]?.failed ?? 0)), 0));
+  const failed = $derived(all ? 0 : workspaces.reduce((n, w) => (w.id === current ? n : n + (counts[w.id]?.failed ?? 0)), 0));
+  const total = $derived(workspaces.reduce((n, w) => n + (counts[w.id]?.sessions ?? 0), 0));
 
   function pick(id: string) {
     open = false;
@@ -52,16 +55,22 @@
   <span class="count" title="{c?.sessions ?? 0} sessions">{c?.sessions || ''}</span>
 {/snippet}
 
+{#snippet allRow()}
+  <span class="avatar" aria-hidden="true"><Icon name="layers" size={11} /></span>
+  <span class="ellipsis name">All workspaces</span>
+  <span class="count" title="{total} sessions">{total || ''}</span>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="switcher" bind:this={box} {onkeydown}>
   <button
     class="current"
     aria-haspopup="true"
     aria-expanded={open}
-    title={here?.managedBy ? `Workspace ${here.name}, managed by the app ${here.managedBy.name}` : 'The workspace shown: choose another'}
+    title={all ? 'The sessions of every workspace: choose one' : here?.managedBy ? `Workspace ${here.name}, managed by the app ${here.managedBy.name}` : 'The workspace shown: choose another'}
     onclick={() => (open = !open)}
   >
-    {#if here}{@render row(here)}{:else}<span class="ellipsis name muted">No workspace</span>{/if}
+    {#if all}{@render allRow()}{:else if here}{@render row(here)}{:else}<span class="ellipsis name muted">No workspace</span>{/if}
     {#if failed && !open}<span class="elsewhere" title="{failed} failed in other workspaces"></span>{/if}
     <Icon name="updown" size={14} />
   </button>
@@ -73,6 +82,12 @@
           {@render row(ws)}
         </button>
       {/each}
+      {#if workspaces.length}
+        <!-- svelte-ignore a11y_autofocus -->
+        <button class="item every" class:on={all} role="menuitemradio" aria-checked={all} autofocus={all} onclick={() => pick(ALL)} title="The sessions of every workspace, each marked with its workspace">
+          {@render allRow()}
+        </button>
+      {/if}
       <button class="item new" role="menuitem" onclick={() => ((open = false), onnew())}><Icon name="plus" size={14} /><span class="name">New workspace</span></button>
     </div>
   {/if}
@@ -147,6 +162,12 @@
   }
 
   .new {
+    margin-top: 3px;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  }
+
+  .every {
     margin-top: 3px;
     border-top: 1px solid var(--border);
     border-radius: 0 0 var(--radius-sm) var(--radius-sm);

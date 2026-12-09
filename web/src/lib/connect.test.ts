@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSetUp, checkText, claudeText, daemonPort, flows, replaceTarget, sshCommands, stateOf, stepLabel, wslText } from './connect';
+import { canSetUp, checkText, claudeText, daemonBase, daemonPort, flows, replaceTarget, sshCommands, stateOf, stepLabel, wslText } from './connect';
 import type { ConnectTarget } from './types';
 
 const base: ConnectTarget = {
@@ -76,5 +76,15 @@ describe('the flows and the SSH lines', () => {
     expect(c.add).toContain('--client claude-code');
     expect(c.add).not.toMatch(/dbk_/);
     expect(daemonPort('nonsense')).toBe('4330');
+  });
+
+  it('builds the addresses clients keep from the loopback address and the port, not from the origin of one start', () => {
+    expect(daemonBase('http://0123456789abcdef0123456789abcdef.localhost:4331')).toBe('http://127.0.0.1:4331');
+    expect(daemonBase('http://127.0.0.1:4330')).toBe('http://127.0.0.1:4330');
+    expect(daemonBase('http://a.localhost')).toBe('http://127.0.0.1:4330');
+    expect(daemonBase('nonsense')).toBe('http://127.0.0.1:4330');
+    const c = sshCommands({ origin: daemonBase('http://0123456789abcdef0123456789abcdef.localhost:4331'), label: 'claude-code' });
+    expect(c.add).toContain('--url http://127.0.0.1:4331');
+    expect(c.add).not.toContain('localhost');
   });
 });

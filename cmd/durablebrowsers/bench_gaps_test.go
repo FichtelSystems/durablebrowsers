@@ -32,7 +32,18 @@ func TestBenchHoldsRowsExceptKnownGaps(t *testing.T) {
 	if _, known := holdRows(rows, map[int]int{6: 118}); len(known) != 0 {
 		t.Errorf("a met budget logged as a gap: %v", known)
 	}
-	if benchKnownGaps[6] != 118 || len(benchKnownGaps) != 1 {
+	if len(benchKnownGaps) != 0 {
 		t.Errorf("known gaps: %v", benchKnownGaps)
+	}
+	// On Linux the memory of 30 sessions is a known gap (#142); on Windows it is held, and the common gaps
+	// are not changed by asking.
+	if g := benchGapsOn("linux"); g[0] != 142 || len(g) != 1 {
+		t.Errorf("linux gaps: %v", g)
+	}
+	if g := benchGapsOn("windows"); len(g) != 0 {
+		t.Errorf("windows gaps: %v", g)
+	}
+	if len(benchKnownGaps) != 0 {
+		t.Errorf("asking for Linux's gaps changed the common ones: %v", benchKnownGaps)
 	}
 }

@@ -102,13 +102,15 @@ opens the page in a window of its own, signed in, and starts the daemon when non
 place are remembered. A second `window` on the same data folder brings the first forward. Where
 WebView2 is missing it says "WebView2 is not installed: the page opens in the program that opens
 http addresses instead." and opens your default browser. `durablebrowsers open` always does that
-(`open --print` prints the address, whose one-time ticket works once, within a minute). Each start
-of the daemon signs the page in a browser out: run `durablebrowsers open` again then. The window
-stays signed in.
+(`open --print` prints the address, whose one-time ticket works once, within a minute). The page has
+an address of its own for each start of the daemon, `http://<32 letters and digits>.localhost:4330`:
+a tab of an earlier start says "The daemon started again, and this page belongs to its earlier
+start": run `durablebrowsers open` again then. The window signs itself in at the new address.
+`http://127.0.0.1:4330` is where clients and commands call the daemon; the page is not there.
 
 The page has a rail on the left. At its top, under "Search or run…" (Ctrl K, the palette: every
 command and every tool), the workspace shown: its name, how many sessions it has and a red count of
-failed ones; click it to choose another workspace or make a new one. Under it:
+failed ones; click it to choose another workspace, **All workspaces**, or make a new one. Under it:
 
 - **Workspaces**: every workspace, to make, rename (Rename) or delete (the bin; it asks first, closes
   its sessions, revokes its keys and puts its profiles in the trash; the last one is kept). Its tabs
@@ -121,30 +123,60 @@ failed ones; click it to choose another workspace or make a new one. Under it:
   - **Workflows & Sites**: the tabs Workflows and Sites.
   - **Settings**: the workspace's settings and the daemon's.
 
+**All workspaces**, the switcher's choice under the workspaces, shows the sessions of every workspace
+together: the strip, Panes and Overview hold them all, each with a small chip that names its workspace.
+Its panes have a layout of their own, kept apart from each workspace's. A new session (the strip's +,
+a pane's New session, or N) asks which workspace it opens in, the last one you chose first; Overview's
+"Open a session" has the same choice beside it. The views that belong to one workspace (Activity,
+Projects, Replays, Profiles, Workflows, Sites, Settings, Keys, Connect) show the last workspace you chose,
+with a line on top that says so and lets you pick another without leaving All workspaces.
+
 A rail entry opens the tab you had open there last; clicked again it opens the first. At the rail's
 foot are the browsers running and their memory against the budget, the daemon's version and the
-switch between the dark and the light theme. Addresses of the page from before (`#/overview`,
+switch between the dark and the light theme. The theme, the workspace you chose (All workspaces too) and
+the layout of each workspace's panes and of All workspaces' are kept by the daemon in its data folder, not in the browser (whose storage is lost
+at every start, as the page's address is new each time): after `stop` and `serve`, or an update, and
+`durablebrowsers open`, the page shows them again. Addresses of the page from before (`#/overview`,
 `#/keys`, `#/sites/…`) open the same view in its new place.
 Then give your client a task: its first `browser_navigate` opens a browser, and
 `browser_open {"profile": "gitlab"}` opens one that keeps its logins.
 
 ## 6. Working in a session
 
+The layout choice at the right of the session strip splits Panes into 1, 2, 3, 4, 6 or 9 panes, or
+**Auto** (the first choice, and where a workspace starts): a pane per session, the grid growing and
+shrinking through 1, 2, 3, 4, 6 and 9 as sessions start and end. A session that starts goes into the
+first free pane on its own (on Auto into a new one, up to nine); in a fixed layout without a free pane
+nothing moves, and the strip shows it. Emptying a pane on Auto closes the gap.
+
+A pane's picture fills the pane at the page's own shape, whether the pane is focused or not: focusing
+a pane only marks its border and number. The picture is as sharp as the pane is large on your screen;
+after you resize the window it sharpens or eases a moment later. Every live pane shows the session's
+tabs.
+
+When a session takes a screenshot, its pane and its tile in Overview flash briefly in the agent's
+colour, with a label counting the pictures of that flash (a screenshot of several devices counts each,
+and screenshots in quick succession add up). With reduced motion set in your system the flash is a
+still outline.
+
 A session's pane takes your mouse (click, double and right click, hover, drag, the wheel), your keys,
 pastes and what an input method composes, and sends them to the page. Under the pane's address the
 choice of who works in the page has three settings:
 
-- **Both** (the default): you and the agents work, one act at a time in the order they come.
+- **Agent** (the default): only the agents work, and the pane takes no input; you watch.
+- **Both**: you and the agents work, one act at a time in the order they come.
 - **You**: only you work. An agent's call waits for you to give control back, at most
   as long as it said it would wait, then answers that the owner has control.
-- **Agent**: only the agents work, and the pane takes no input; you watch.
 
 In a narrow pane only their icons show; the pointer on one says what it does.
 
-In the focused pane you see where an agent is about to act: its cursor, labelled with its client,
+In every pane you see where an agent is about to act: its cursor, labelled with its client,
 glides to the element, which is outlined with its ref and the tool for a moment. Each client has a
 cursor of its own. **Show refs** outlines every ref of the agent's last snapshot (up to 300) and
 updates after each snapshot. Both are drawn by the app over the picture; nothing is added to the page.
 
-Control goes back to Both when the session closes or the daemon restarts. "Pause" puts the session
+When an agent hands the page to you (`browser_handoff`, it waits in Needs you), a pane on Agent
+switches to Both, so you can type at once.
+
+Control goes back to Agent when the session closes or the daemon restarts. "Pause" puts the session
 to sleep, and it wakes on its next call; a session without a profile cannot sleep and closes instead.

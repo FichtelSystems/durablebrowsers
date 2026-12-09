@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,19 @@ import (
 	"testing"
 )
 
+// testLabel is the label of the fake daemons' page origin.
+const testLabel = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+
+// testDaemonKey stands for the daemon's key in a ticket's answer: base64url, as the page takes it.
+const testDaemonKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE-_x"
+
 func ticketDaemon(t *testing.T, dir string) (port string) {
+	t.Helper()
+	return ticketDaemonNaming(t, dir, func(port string) string { return "http://" + testLabel + ".localhost:" + port })
+}
+
+// ticketDaemonNaming is a daemon that proves itself and answers owner/ticket with the origin origin(port) names.
+func ticketDaemonNaming(t *testing.T, dir string, origin func(port string) string) (port string) {
 	t.Helper()
 	const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	if err := os.WriteFile(filepath.Join(dir, "owner.token"), []byte(token+"\n"), 0o600); err != nil {
@@ -26,11 +39,12 @@ func ticketDaemon(t *testing.T, dir string) (port string) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ticket": "tk5ecret"}`))
+		json.NewEncoder(w).Encode(loginTicket{Ticket: "tk5ecret", Origin: origin(port), DaemonKey: testDaemonKey})
 	})))
 	t.Cleanup(srv.Close)
 	announce(t, dir, srv.URL)
-	return srv.URL[strings.LastIndex(srv.URL, ":")+1:]
+	port = srv.URL[strings.LastIndex(srv.URL, ":")+1:]
+	return port
 }
 
 type fake struct {
@@ -82,7 +96,7 @@ func TestOpenHandsTheTicketOverInAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := regexp.MustCompile(`location\.replace\("http://127\.0\.0\.1:` + port + `/\?v=[0-9a-f]{16}#ticket=tk5ecret"\)`)
+	want := regexp.MustCompile(`location\.replace\("http://` + testLabel + `\.localhost:` + port + `/\?v=[0-9a-f]{16}#ticket=tk5ecret\\u0026key=` + testDaemonKey + `"\)`)
 	if !want.Match(data) {
 		t.Errorf("the page does not lead to the address:\n%s", data)
 	}
@@ -202,13 +216,57 @@ func TestFileURL(t *testing.T) {
 }
 
 func pageAt(address, port string) bool {
-	return regexp.MustCompile(`^http://127\.0\.0\.1:` + port + `/\?v=[0-9a-f]{16}#ticket=tk5ecret$`).MatchString(address)
+	return regexp.MustCompile(`^http://` + testLabel + `\.localhost:` + port + `/\?v=[0-9a-f]{16}#ticket=tk5ecret&key=` + testDaemonKey + `$`).MatchString(address)
 }
 
 func TestOpenAddressesDiffer(t *testing.T) {
-	a, _ := pageAddress("http://127.0.0.1:4471", "tk")
-	b, _ := pageAddress("http://127.0.0.1:4471", "tk")
-	if a == b || !strings.HasSuffix(a, "#ticket=tk") {
+	tk := loginTicket{Ticket: "tk", Origin: "http://" + testLabel + ".localhost:4471", DaemonKey: testDaemonKey}
+	a, _, _ := pageAddress("http://127.0.0.1:4471", tk)
+	b, _, _ := pageAddress("http://127.0.0.1:4471", tk)
+	if a == b || !strings.HasSuffix(a, "#ticket=tk&key="+testDaemonKey) {
 		t.Errorf("two addresses: %q %q", a, b)
+	}
+}
+
+// The page opens at the page's origin the daemon names for its start (#108), and only at one that is a name under
+// localhost on the daemon's own port: a daemon that proved itself still opens nothing elsewhere.
+func TestOpenGoesToTheOriginOfTheStart(t *testing.T) {
+	base := "http://127.0.0.1:4471"
+	for origin, ok := range map[string]bool{
+		"http://" + testLabel + ".localhost:4471":  true,
+		"http://" + testLabel + ".localhost:4471/": true,
+		"": true, // a daemon from before #108: its page is on its address
+		"http://" + testLabel + ".localhost:4472":    false,
+		"http://" + testLabel + ".localhost":         false,
+		"https://" + testLabel + ".localhost:4471":   false,
+		"http://127.0.0.1:4471":                      false,
+		"http://localhost:4471":                      false,
+		"http://a.b.localhost:4471":                  false,
+		"http://evil.example:4471":                   false,
+		"http://u@" + testLabel + ".localhost:4471":  false,
+		"http://" + testLabel + ".localhost:4471/x":  false,
+		"http://" + testLabel + ".localhost:4471/?a": false,
+		"http://AB.localhost:4471":                   false,
+	} {
+		address, got, err := pageAddress(base, loginTicket{Ticket: "tk", Origin: origin, DaemonKey: testDaemonKey})
+		if (err == nil) != ok {
+			t.Errorf("%q: %q %v", origin, address, err)
+			continue
+		}
+		if ok && origin != "" && (got != strings.TrimSuffix(origin, "/") || !strings.HasPrefix(address, got+"/?v=")) {
+			t.Errorf("%q: opens %q at %q", origin, address, got)
+		}
+	}
+	for _, bad := range []loginTicket{{Ticket: "", Origin: base}, {Ticket: "tk&key=x", Origin: base}, {Ticket: "tk", Origin: base, DaemonKey: "a+b"}} {
+		if address, _, err := pageAddress(base, bad); err == nil {
+			t.Errorf("%+v: %q", bad, address)
+		}
+	}
+	dir := t.TempDir()
+	port := ticketDaemonNaming(t, dir, func(string) string { return "http://" + testLabel + ".localhost:1" })
+	f := &fake{found: true}
+	var out, errs bytes.Buffer
+	if err := openWith([]string{"--data", dir, "--port", port}, f.opener(), &out, &errs); err == nil || len(f.started)+len(f.addresses) != 0 {
+		t.Errorf("open went to another port's origin: %v, started %v %v", err, f.started, f.addresses)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,6 +62,14 @@ func Find() (string, error) {
 	return "", errors.New("chrome: no Chrome or Chromium found; set " + EnvPath)
 }
 
+// Name is what the browser at a path is called: Chromium, or Chrome for anything else Find picks.
+func Name(path string) string {
+	if strings.Contains(strings.ToLower(path), "chromium") {
+		return "Chromium"
+	}
+	return "Chrome"
+}
+
 func args(o Options) []string {
 	w, h := o.Width, o.Height
 	if w == 0 || h == 0 {
@@ -84,8 +93,10 @@ func args(o Options) []string {
 		"--disable-background-timer-throttling",
 		"--disable-backgrounding-occluded-windows",
 		"--disable-renderer-backgrounding",
-		// Renderers are never shared between contexts, whatever the flags.
-		"--disable-features=Translate,MediaRouter,OptimizationHints,DialMediaRouteProvider,WebUIOmniboxPopup",
+		// Renderers are never shared between contexts, whatever the flags. WebUIReloadButton: on Linux every
+		// context's window loads the reload button as a top-chrome WebUI in a renderer of its own (#142);
+		// SpareRendererForSitePerProcess: no spare renderer waits beside the tabs'.
+		"--disable-features=Translate,MediaRouter,OptimizationHints,DialMediaRouteProvider,WebUIOmniboxPopup,WebUIReloadButton,SpareRendererForSitePerProcess",
 		"--disable-component-extensions-with-background-pages",
 		"--js-flags=--optimize-for-size",
 		// Args must not bring either.

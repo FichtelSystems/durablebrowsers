@@ -419,6 +419,7 @@ func runBench(ctx context.Context, o benchOptions) (benchMeasured, error) {
 			continue
 		}
 		m.Snapshots = append(m.Snapshots, c.took)
+		m.SnapshotShares = append(m.SnapshotShares, c.share)
 		m.SnapshotTokens = max(m.SnapshotTokens, len(c.text)/charsPerToken)
 	}
 	closeSession(big)

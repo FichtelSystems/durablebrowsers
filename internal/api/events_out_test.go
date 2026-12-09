@@ -659,7 +659,10 @@ func TestWebhookAddressRules(t *testing.T) {
 	refused("ftp://hooks.example/", "only http and https")
 	refused("javascript:alert(1)", "only http and https")
 	d.allowPrivate("default", true)
-	for _, url := range []string{"http://127.0.0.1:" + port + "/api/v1/health", "http://localhost:" + port + "/", "http://[::1]:" + port + "/", "http://0.0.0.0:" + port + "/"} {
+	// The address beyond loopback (serve --listen) too, in any form of it.
+	d.srv.Tools.Self = append(d.srv.Tools.Self, "100.64.0.5:4432")
+	for _, url := range []string{"http://127.0.0.1:" + port + "/api/v1/health", "http://localhost:" + port + "/", "http://[::1]:" + port + "/", "http://0.0.0.0:" + port + "/",
+		"https://100.64.0.5:4432/", "https://[::ffff:100.64.0.5]:4432/", "https://[64:ff9b::6440:5]:4432/"} {
 		refused(url, "durablebrowsers itself")
 	}
 	// The cloud's metadata, whatever the owner allows.

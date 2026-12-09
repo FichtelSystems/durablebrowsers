@@ -628,6 +628,10 @@ func (s *Server) stateSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	challenge, ok := socketChallenge(w, r)
+	if !ok {
+		return
+	}
 	// The guard has checked the origin.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
@@ -637,6 +641,9 @@ func (s *Server) stateSocket(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(4096)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	if !s.proveOnSocket(ctx, conn, r, challenge) {
+		return
+	}
 
 	want := make(chan struct{}, 1)
 	go func() {

@@ -133,7 +133,8 @@ func TestConnectWSLByHand(t *testing.T) {
 	if code != 200 || a.KeyID == "" || !strings.HasSuffix(a.KeyFile, "claude-code-wsl-ubuntu.key") || stepNames(a.Steps) != "key,key file" {
 		t.Fatalf("%d %s", code, body)
 	}
-	if !strings.HasPrefix(a.Line, "claude mcp add --scope user durablebrowsers --env 'DURABLEBROWSERS_KEY_FILE=") ||
+	// The key file's path is quoted where it needs it: a temporary folder of Windows has `\` and `:`, one of Linux nothing.
+	if !strings.HasPrefix(a.Line, "claude mcp add --scope user durablebrowsers --env ") || !strings.Contains(a.Line, "DURABLEBROWSERS_KEY_FILE="+a.KeyFile) ||
 		!strings.Contains(a.Line, "--env WSLENV=DURABLEBROWSERS_KEY_FILE -- /mnt/c/db/durablebrowsers.exe mcp --client claude-code-wsl-ubuntu") || strings.Contains(a.Line, "dbk_") {
 		t.Errorf("line: %s", a.Line)
 	}

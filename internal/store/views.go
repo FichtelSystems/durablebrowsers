@@ -79,6 +79,24 @@ func (s *Store) RevokeViewToken(sessionID, id string, at int64) error {
 	return nil
 }
 
+// RevokeAllViewTokens ends every view token, and says how many still showed at at. One past its end by this
+// clock is ended as well: a clock that is set back later would make it show again.
+func (s *Store) RevokeAllViewTokens(at int64) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var showed int64
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM view_tokens WHERE revoked_at = 0 AND ends_at > ?`, at).Scan(&showed); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE view_tokens SET revoked_at = ? WHERE revoked_at = 0`, at); err != nil {
+		return 0, err
+	}
+	return showed, tx.Commit()
+}
+
 func (s *Store) PruneViewTokens(before int64) error {
 	_, err := s.db.Exec(`DELETE FROM view_tokens WHERE ends_at < ? OR (revoked_at != 0 AND revoked_at < ?)`, before, before)
 	return err

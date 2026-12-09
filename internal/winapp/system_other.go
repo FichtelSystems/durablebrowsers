@@ -8,7 +8,7 @@ import (
 )
 
 // ErrWindowsOnly is what install says elsewhere.
-var ErrWindowsOnly = errors.New("install and uninstall are for Windows; a Linux user unit is planned")
+var ErrWindowsOnly = errors.New("install and uninstall are for Windows and Linux")
 
 func RestrictDir(dir string) error { return os.Chmod(dir, 0o700) }
 

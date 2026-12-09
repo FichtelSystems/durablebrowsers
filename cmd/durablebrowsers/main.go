@@ -6,15 +6,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,7 +40,12 @@ var Version = "0.1.0"
 var usage = `durablebrowsers ` + Version + `: browsers for your agents, kept alive and in view
 
   durablebrowsers serve [--data DIR] [--port N] [--max-live N] [--memory-budget SIZE] [--allow-origin URL]
-  durablebrowsers open [--print]            the page, signed in as the owner
+                        [--listen IP:PORT [--tls-cert FILE --tls-key FILE]]
+                                            --listen: also the API and MCP on that address of this
+                                            machine, over TLS, to keys alone (the page and the owner
+                                            stay on 127.0.0.1); the certificate is made in <data>/tls
+                                            unless given
+  durablebrowsers open [--print]          the page, signed in as the owner
   durablebrowsers window [--with-tray]      the page in a window of its own, signed in; starts the
                                             daemon when none runs (--with-tray: the tray too, as the
                                             Start menu's entry does); without WebView2 as open does
@@ -51,8 +59,11 @@ var usage = `durablebrowsers ` + Version + `: browsers for your agents, kept ali
                                             daemon unless one runs; open, pause all, quit
   durablebrowsers install [--dir DIR]       this binary (and durablebrowsersw.exe beside it) to your
                                             folder, on your PATH, in the Start menu, started at logon;
-                                            per user, no administrator rights
-  durablebrowsers uninstall [--remove-data] undo install; stops no daemon, keeps the data folder
+                                            per user, no administrator rights; on Linux to
+                                            ~/.local/bin and a systemd user unit that runs serve
+                                            (it takes serve's --listen, --tls-cert, --tls-key too)
+  durablebrowsers uninstall [--remove-data] undo install; stops no daemon (on Linux the unit's
+                                            daemon stops), keeps the data folder
   durablebrowsers update [--target PATH] [--wait 60s] NEW
                                             the installed binary (or PATH) becomes NEW: the daemon
                                             stops (sessions with a profile sleep), the binaries are
@@ -90,6 +101,15 @@ var usage = `durablebrowsers ` + Version + `: browsers for your agents, kept ali
   durablebrowsers profile rm NAME [--purge] to the trash; --purge deletes one in the trash for good
   durablebrowsers profile restore NAME      out of the trash
   durablebrowsers profile rename OLD NEW
+  durablebrowsers browsers [ls]             the installed Chrome and the Chrome for Testing builds of the
+                                            data folder, with the profiles that run on each
+  durablebrowsers browsers install [stable|beta|dev|canary|MILESTONE|VERSION]
+                                            a Chrome for Testing build into the data folder (about 200 MB;
+                                            stable by default); it never updates itself
+  durablebrowsers browsers rm VERSION       remove a build no profile runs on
+  durablebrowsers browsers pin PROFILE VERSION|installed [--workspace W]
+                                            what a full profile runs on: a build, or the installed Chrome
+                                            again; its live session changes browser at its next call
   durablebrowsers workspace ls
   durablebrowsers workspace create NAME
   durablebrowsers workspace rm NAME|ID      closes its sessions, revokes its keys, trashes its profiles
@@ -156,6 +176,8 @@ func main() {
 		err = sessionCommand(os.Args[2:], os.Stdout)
 	case "profile":
 		err = profileCommand(os.Args[2:], os.Stdout)
+	case "browsers":
+		err = browsersCommand(os.Args[2:], os.Stdout)
 	case "app-key":
 		err = appKeyCommand(os.Args[2:], os.Stdout)
 	case "app-info":
@@ -190,25 +212,25 @@ func main() {
 	}
 }
 
-// A new owner.token means the old one was deleted, to sign every page out: every login ends.
+// Every start ends every login (#108): a login is bound to the page's origin of its start, which no later start
+// serves. A new owner.token (the old one was deleted, to sign every page out) ends them as well. It ends every view
+// link too (#141): a program that held the port while the daemon was away may have been sent their tokens.
 func startSignIn(st *store.Store, owner *keys.Owner, data string, log *slog.Logger) error {
-	// A new owner token ends every login, the window's too.
-	end := keys.EndLoginsAtStart
-	if owner.Made() {
-		end = func(st *store.Store) ([]string, error) { return st.RevokeAllLogins() }
-	}
-	ended, err := end(st)
+	ended, views, err := keys.EndAtStart(st)
 	if err != nil {
 		if owner.Made() {
 			// Without the logins ended, the new token must not stay: the next start would find it and keep every
 			// old login.
 			_ = os.Remove(filepath.Join(data, "owner.token"))
-			return fmt.Errorf("a new owner token, but the old logins could not be ended: %w", err)
+			return fmt.Errorf("a new owner token, but the old logins and view links could not be ended: %w", err)
 		}
-		return fmt.Errorf("the logins of the pages could not be ended at the start: %w", err)
+		return fmt.Errorf("the logins and view links could not be ended at the start: %w", err)
 	}
 	if len(ended) > 0 {
-		log.Info("the daemon started: the logins of the pages in browsers ended; `durablebrowsers open` signs a page in again", "logins", len(ended))
+		log.Info("the daemon started: the page has a new address and every login ended; `durablebrowsers open` signs a page in again, the window signs in by itself", "logins", len(ended))
+	}
+	if views > 0 {
+		log.Info("the daemon started: every view link ended; whoever made one makes a new one", "views", views)
 	}
 	if err := os.Remove(filepath.Join(data, api.OpenPage)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -234,7 +256,28 @@ func serve(args []string) error {
 	maxLive := fs.Int("max-live", host.DefaultMaxLive, "how many sessions may have a browser at once")
 	memBudget := fs.String("memory-budget", "", "what the browsers may hold in all, such as 8GB; above it idle sessions sleep (default: half of the machine's memory)")
 	allow := fs.String("allow-origin", "", "another origin whose page may call, for the page's development server")
+	listen := fs.String("listen", "", "also serve the API and MCP on this address of the machine, IP:PORT, over TLS to keys alone (the page and the owner stay on 127.0.0.1)")
+	tlsCert := fs.String("tls-cert", "", "with --listen: the certificate (PEM) to serve, for the address; without it the daemon makes one in <data>/tls")
+	tlsKey := fs.String("tls-key", "", "with --tls-cert: its key (PEM)")
 	_ = fs.Parse(args)
+	var emptyTLS error
+	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "tls-cert" || f.Name == "tls-key") && f.Value.String() == "" && emptyTLS == nil {
+			emptyTLS = fmt.Errorf("--%s is empty: give it a value or leave it out", f.Name)
+		}
+	})
+	if emptyTLS != nil {
+		return emptyTLS
+	}
+	var remoteAt netip.AddrPort
+	if *listen != "" {
+		var err error
+		if remoteAt, err = listenAddr(*listen); err != nil {
+			return err
+		}
+	} else if *tlsCert != "" || *tlsKey != "" {
+		return errors.New("--tls-cert and --tls-key go with --listen")
+	}
 
 	var budget uint64
 	if *memBudget != "" {
@@ -262,13 +305,26 @@ func serve(args []string) error {
 		return err
 	}
 	defer release()
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.port))
-	ln, err := net.Listen("tcp", addr)
+	lns, v6, err := listenLoopback(c.port)
 	if err != nil {
-		return fmt.Errorf("%s is taken: is durablebrowsers running already? (%w)", addr, err)
+		return err
 	}
-	defer ln.Close()
-	addr = ln.Addr().String()
+	for _, ln := range lns {
+		defer ln.Close()
+	}
+	addr := lns[0].Addr().String()
+	var remote *remoteListener
+	var unbound error
+	if remoteAt.IsValid() {
+		if remote, err = openRemote(c.data, remoteAt, *tlsCert, *tlsKey, log); err != nil {
+			return err
+		}
+		// An address that is not there yet (a VPN that comes up after the daemon, at logon) is tried again while
+		// loopback serves; on port 0 there is no address to name before it binds.
+		if unbound = remote.bind(); unbound != nil && remoteAt.Port() == 0 {
+			return fmt.Errorf("--listen %s: %w", remoteAt, unbound)
+		}
+	}
 
 	if err := chrome.KillChildrenOnExit(); err != nil {
 		log.Warn("browsers may outlive a daemon that is killed", "err", err)
@@ -317,6 +373,9 @@ func serve(args []string) error {
 	if *allow != "" {
 		srv.AllowOrigins = []string{*allow}
 	}
+	if remote != nil {
+		srv.Remote = &api.Remote{Addr: remote.addr, Names: remote.names}
+	}
 	h, err := host.New(host.Config{Store: st, DataDir: c.data, MaxLive: *maxLive, MemoryBudget: budget, OnChange: srv.Changed, Log: log})
 	if err != nil {
 		return err
@@ -331,6 +390,10 @@ func serve(args []string) error {
 	reg := tools.New(h, st)
 	reg.OnChange = srv.Changed
 	reg.Self = []string{addr}
+	if remote != nil {
+		// A session opens neither of the daemon's addresses.
+		reg.Self = append(reg.Self, remote.addr)
+	}
 	// Secrets for logins, sealed for this user (DPAPI on Windows, a file key in the data folder
 	// elsewhere).
 	sealer, err := secrets.NewSealer(c.data)
@@ -348,14 +411,58 @@ func serve(args []string) error {
 	srv.Quit = stop
 	ran := srv.Start(ctx)
 	defer func() { stop(); <-ran }()
-	failed := make(chan error, 1)
-	go func() { failed <- server.Serve(ln) }()
+	failed := make(chan error, len(lns)+1)
+	for _, ln := range lns {
+		go func() { failed <- server.Serve(ln) }()
+	}
+	var beyond *http.Server
+	if remote != nil {
+		// It faces a network: a connection that idles ends, a header is small, and serverLog keeps a failed
+		// handshake (a scanner) out of the default level.
+		beyond = &http.Server{Handler: srv.RemoteHandler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+			MaxHeaderBytes: 64 << 10, ErrorLog: stdlog.New(serverLog{log}, "", 0)}
+		if unbound == nil {
+			go func() { failed <- beyond.Serve(remote.ln) }()
+		} else {
+			go func() {
+				t := time.NewTicker(bindAgain)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+					}
+					if remote.bind() == nil {
+						log.Info("durablebrowsers serves beyond loopback now", "address", "https://"+remote.addr)
+						failed <- beyond.Serve(remote.ln)
+						return
+					}
+				}
+			}()
+		}
+	}
 	// Commands find this daemon by the file, and prove it by the token.
 	if err := writeAddr(c.data, addr); err != nil {
 		return fmt.Errorf("the address could not be written to the data folder: %w", err)
 	}
 	defer removeAddr(c.data, addr)
-	log.Info("durablebrowsers serves", "address", "http://"+addr, "data", c.data, "version", Version)
+	log.Info("durablebrowsers serves", "address", "http://"+addr, "page", srv.PageOrigin(strconv.Itoa(lns[0].Addr().(*net.TCPAddr).Port)), "data", c.data, "version", Version)
+	if !v6 {
+		log.Warn("this machine has no IPv6 on loopback: the daemon listens on 127.0.0.1 alone, and a browser reaches the page there")
+	}
+	if remote != nil {
+		if remote.made {
+			log.Info("made a certificate for the address beyond loopback: a client trusts this file", "certificate", remote.file)
+		}
+		if unbound == nil {
+			log.Info("durablebrowsers serves beyond loopback, over TLS to keys alone", "address", "https://"+remote.addr,
+				"certificate", remote.file, "sha256", remote.sum)
+		} else {
+			log.Warn("the address beyond loopback is not there: the daemon serves loopback and tries it again every 10 s",
+				"address", remote.addr, "certificate", remote.file, "sha256", remote.sum, "err", unbound)
+		}
+	}
 	h.StartWarm()
 
 	select {
@@ -367,7 +474,14 @@ func serve(args []string) error {
 	h.Shutdown()
 	end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = server.Shutdown(end)
+	// Both at once, on the one deadline.
+	var wg sync.WaitGroup
+	for _, s := range []*http.Server{server, beyond} {
+		if s != nil {
+			wg.Go(func() { _ = s.Shutdown(end) })
+		}
+	}
+	wg.Wait()
 	return nil
 }
 

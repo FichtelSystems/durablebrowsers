@@ -75,19 +75,23 @@ func savePlacement(data string, p placement) error {
 }
 
 type windowConfig struct {
-	origin    string
+	// daemon is the daemon's address (http://127.0.0.1:<port>); the page is at the page's origin of the daemon's
+	// start, which signIn signs in at.
+	daemon    string
 	profile   string
 	logFile   string
 	title     string
 	class     string
 	placement placement
 
-	// It is made only when the daemon of the data folder proves, now, that it answers on origin; an error
-	// otherwise, and nothing was sent.
+	// It is made only when the daemon of the data folder proves, now, that it answers on its address; an
+	// error otherwise, and nothing was sent. The page's origin is the one the daemon names for its start.
 	signIn func() (string, error)
 	// The window asks it at every navigation of the page and its frames, so that it never loads a page
-	// that a stranger on the daemon's port serves.
-	allow func(address string) bool
+	// that a stranger on the daemon's port serves. again: the navigation is to the page's origin of an
+	// earlier start of the daemon (the page reloads when the daemon started again): the window cancels it and
+	// signs in anew with signIn.
+	allow func(address string) (ok, again bool)
 	// fallback opens the page as `open` does: for a WebView2 that fails before the window shows the page.
 	fallback func() error
 	// closed keeps the window's place (unless it is the zero placement) and ends the window's logins.
@@ -162,7 +166,7 @@ func windowWith(args []string, parts windowParts, stdout, stderr io.Writer) erro
 
 	port, _ := strconv.Atoi(base[strings.LastIndex(base, ":")+1:])
 	cfg := windowConfig{
-		origin:   base,
+		daemon:   base,
 		profile:  filepath.Join(c.data, webViewFolder),
 		logFile:  filepath.Join(c.data, windowLogFile),
 		title:    "durablebrowsers",
@@ -182,8 +186,8 @@ func windowWith(args []string, parts windowParts, stdout, stderr io.Writer) erro
 	defer release()
 
 	endWindowLogins(c, stderr, "of an earlier window")
-	cfg.signIn = func() (string, error) { return windowTicket(c, base) }
-	cfg.allow = func(address string) bool { return sameOrigin(address, base) && provesAt(c, base) == nil }
+	in := &windowSignIn{c: c, base: base}
+	cfg.signIn, cfg.allow = in.signIn, in.allow
 	var once sync.Once
 	cfg.closed = func(p placement) {
 		once.Do(func() {
@@ -273,34 +277,89 @@ func lockWindow(data string) (release func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// provesAt reports whether the daemon of the data folder answers on origin and proves it holds the
-// folder's owner.token (findDaemon), now.
-func provesAt(c common, origin string) error {
-	base, err := findDaemon(c)
+// provesAt reports whether the daemon of the data folder answers on base and proves it holds the folder's
+// owner.token (proveDaemon), now, and gives the page's origin of its start.
+func provesAt(c common, base string) (origin string, err error) {
+	got, origin, err := proveDaemon(c)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if base != origin {
-		return fmt.Errorf("the daemon of the data folder %s answers on %s now, not on the window's %s", c.data, base, origin)
+	if got != base {
+		return "", fmt.Errorf("the daemon of the data folder %s answers on %s now, not on the window's %s", c.data, got, base)
 	}
-	return nil
+	if origin == "" {
+		origin = base
+	}
+	return origin, nil
+}
+
+// windowSignIn is how the window signs in and where it may go: the page's origin it signed in at last. Every
+// start of the daemon has a new one (#108), so the window signs in anew when the daemon started again.
+type windowSignIn struct {
+	c    common
+	base string
+
+	mu     sync.Mutex
+	origin string
+}
+
+func (w *windowSignIn) signIn() (string, error) {
+	address, origin, err := windowTicket(w.c, w.base)
+	if err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	w.origin = origin
+	w.mu.Unlock()
+	return address, nil
+}
+
+func (w *windowSignIn) allow(address string) (ok, again bool) {
+	w.mu.Lock()
+	origin := w.origin
+	w.mu.Unlock()
+	same := origin != "" && sameOrigin(address, origin)
+	if !same && !earlierPage(address, w.base) {
+		return false, false
+	}
+	now, err := provesAt(w.c, w.base)
+	if err != nil {
+		return false, false
+	}
+	if now != origin {
+		// The daemon started again: its page has a new origin, where the window signs in anew.
+		return false, true
+	}
+	return same, false
+}
+
+// earlierPage reports whether address is on a page's origin of the daemon's port that may be of an earlier start:
+// a name under localhost on that port, over http.
+func earlierPage(address, base string) bool {
+	a, err := url.Parse(address)
+	if err != nil || a.Opaque != "" || a.User != nil || !strings.EqualFold(a.Scheme, "http") {
+		return false
+	}
+	b, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(a.Hostname()), ".localhost") && effectivePort(a) == effectivePort(b)
 }
 
 // The owner's token stays in this process.
-func windowTicket(c common, origin string) (string, error) {
-	if err := provesAt(c, origin); err != nil {
-		return "", err
+func windowTicket(c common, base string) (address, origin string, err error) {
+	if _, err := provesAt(c, base); err != nil {
+		return "", "", err
 	}
-	var t struct {
-		Ticket string `json:"ticket"`
-	}
+	var t loginTicket
 	if err := ownerCall(c, http.MethodPost, "/api/v1/owner/ticket", map[string]string{"madeBy": "window"}, &t); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if t.Ticket == "" {
-		return "", errors.New("the daemon made no ticket for the window")
+		return "", "", errors.New("the daemon made no ticket for the window")
 	}
-	return pageAddress(origin, t.Ticket)
+	return pageAddress(base, t)
 }
 
 func endWindowLogins(c common, stderr io.Writer, what string) {

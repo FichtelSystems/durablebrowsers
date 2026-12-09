@@ -91,6 +91,10 @@ func (h *Host) RaiseHandoff(scope Scope, sessionID, ask string, by store.Actor) 
 	h.handoffs[x.ID] = hd
 	out := hd.Handoff
 	h.mu.Unlock()
+	// The owner is asked to act in the page: a view-only pane would not let them.
+	if h.Control(x.ID) == ControlAgent {
+		_ = h.SetControl(scope, x.ID, ControlBoth)
+	}
 	_ = h.cfg.Store.AddEvent(store.Event{WorkspaceID: x.WorkspaceID, SessionID: x.ID, Kind: store.EventNeedsYou, Actor: actor(by.KeyID, by.Client),
 		KeyID: by.KeyID, Client: by.Client, ProjectID: by.ProjectID, Agent: by.Agent, Item: out.ID, Text: "hand-off: a caller asks the owner to act in the page", State: x.State})
 	h.cfg.OnChange()

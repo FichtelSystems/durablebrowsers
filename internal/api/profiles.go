@@ -182,10 +182,14 @@ func (s *Server) createProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	stored := ""
 	if len(in.Settings) > 0 {
-		if stored, _, err = settings.PatchProfile("", in.Settings, set); err != nil {
+		var prof settings.Profile
+		if stored, prof, err = settings.PatchProfile("", in.Settings, set); err != nil {
 			if !settingsFail(w, err) {
 				failWith(w, err)
 			}
+			return
+		}
+		if !s.checkPin(w, prof, in.Mode, "") {
 			return
 		}
 	}
@@ -205,7 +209,7 @@ func (s *Server) createProfile(w http.ResponseWriter, r *http.Request) {
 
 type profilePatch struct {
 	Name     string          `json:"name"`
-	Settings json.RawMessage `json:"settings" doc:"a merge patch: device, motion, light; null puts the workspace's back"`
+	Settings json.RawMessage `json:"settings" doc:"a merge patch: device, motion, light, browser (a Chrome for Testing build that is installed, full profiles only); null puts the workspace's back, or for browser the installed Chrome"`
 	Mode     string          `json:"mode" doc:"full or light: a live session on the profile is put to sleep and wakes in the new kind of runtime; the cookies are carried"`
 }
 
@@ -248,6 +252,24 @@ func (s *Server) patchProfile(w http.ResponseWriter, r *http.Request) {
 	set, err := s.workspaceSettings(p.WorkspaceID)
 	if err != nil {
 		failWith(w, err)
+		return
+	}
+	// What the profile runs on after the change is checked before anything changes: a mode is changed first.
+	was := settings.EffectiveProfile(p.Settings, set)
+	next := was
+	if raw, ok := in["settings"]; ok {
+		if _, next, err = settings.PatchProfile(p.Settings, raw, set); err != nil {
+			if !settingsFail(w, err) {
+				failWith(w, err)
+			}
+			return
+		}
+	}
+	nextMode := p.Mode
+	if mode != "" {
+		nextMode = mode
+	}
+	if !s.checkPin(w, next, nextMode, was.Browser) {
 		return
 	}
 	if mode != "" && mode != p.Mode {

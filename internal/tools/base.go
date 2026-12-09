@@ -20,8 +20,9 @@ const openDeviceArg = `"device": {"type": "string", "description": "A device's s
 
 var base = []Tool{
 	{
-		Name:  "browser_open",
-		Title: "Open a browser",
+		Name:   "browser_open",
+		Hidden: []string{"fork", "viewport"},
+		Title:  "Open a browser",
 		Description: "Your current browser session, or a new one deleted when it closes. Other tools open one: " +
 			"call this for a profile (logins kept), a name, or to take over a session.",
 		Schema: json.RawMessage(`{"type": "object", "properties": {

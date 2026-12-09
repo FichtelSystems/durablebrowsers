@@ -73,6 +73,12 @@ export function daemonPort(origin: string): string {
   }
 }
 
+/*
+ The address clients of the daemon use: the loopback address and the daemon's port. The page's own origin
+ is one start's (`<label>.localhost`), and a client set up with it breaks at the next start.
+ */
+export const daemonBase = (origin: string): string => `http://127.0.0.1:${daemonPort(origin)}`;
+
 /* The three things to run for a machine that reaches this daemon over SSH. */
 export function sshCommands(o: { origin: string; label: string; user?: string }): { forward: string; file: string; add: string } {
   const port = daemonPort(o.origin);

@@ -33,6 +33,7 @@ export function attachLive(
   status: (s: LiveStatus) => void = () => {},
   tabs?: (tabs: LiveTab[]) => void,
   cursor?: CursorHooks,
+  sized: (width: number, height: number) => void = () => {},
 ): Attached {
   let refsOn = false;
   const ctx = canvas.getContext('bitmaprenderer');
@@ -50,8 +51,11 @@ export function attachLive(
     raf = 0;
     const frame = newest.take();
     if (!frame || !ctx) return;
-    if (canvas.width !== frame.width) canvas.width = frame.width;
-    if (canvas.height !== frame.height) canvas.height = frame.height;
+    if (canvas.width !== frame.width || canvas.height !== frame.height) {
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      sized(frame.width, frame.height);
+    }
     ctx.transferFromImageBitmap(frame);
   };
 
@@ -136,11 +140,19 @@ export function attachLive(
 }
 
 /*
- The picture sizes asked for (CSS pixels of the page's width): a tile of the overview, a pane that is
- not the focused one, the focused pane.
+ The width asked of the daemon follows the size the picture is shown at, in device pixels, never the
+ focus: a step of a few, so that a small change of the window opens no new socket. A tile stays at or
+ under 640, where the daemon paces its cast slowly.
  */
-export const TILE_WIDTH = 480;
-export const PANE_WIDTH = 640;
-export const FOCUS_WIDTH = 1280;
+export const LIVE_STEPS = [320, 480, 640, 960, 1280, 1600, 1920] as const;
+export const TILE_MAX = 640;
+export const PANE_MAX = 1920;
+/* What a picture's ratio is taken to be before its first frame. */
+export const FIRST_RATIO = 16 / 10;
 
-export const paneWidth = (focused: boolean) => (focused ? FOCUS_WIDTH : PANE_WIDTH);
+export function liveWidth(boxWidth: number, boxHeight: number, ratio: number, dpr: number, max: number = PANE_MAX): number {
+  const shown = Math.max(0, Math.min(boxWidth, boxHeight * (ratio > 0 ? ratio : FIRST_RATIO)));
+  const want = shown * (dpr > 0 ? dpr : 1);
+  const cap = LIVE_STEPS.filter((w) => w <= max).at(-1) ?? LIVE_STEPS[0];
+  return LIVE_STEPS.find((w) => w >= want && w <= cap) ?? cap;
+}

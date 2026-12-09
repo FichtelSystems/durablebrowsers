@@ -176,7 +176,7 @@ func (s *signins) forget(login string) {
 // request came in on, and its login must still sign in.
 func (s *Server) fromBearer(r *http.Request, value string) (who, error) {
 	at := s.signin.now()
-	b, ok := s.signin.bearer(value, listener(r), at)
+	b, ok := s.signin.bearer(value, s.addrOf(r), at)
 	if !ok {
 		return who{}, keys.ErrInvalid
 	}
@@ -214,12 +214,21 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_request", `madeBy is "page" or "window"`)
 		return
 	}
-	t, err := s.mint(ticket{kind: ticketLogin, madeBy: in.MadeBy, addr: listener(r)}, ticketLife)
+	t, err := s.mint(ticket{kind: ticketLogin, madeBy: in.MadeBy, addr: s.addrOf(r)}, ticketLife)
 	if err != nil {
 		failWith(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ticketJSON{Ticket: t})
+	s.ready()
+	writeJSON(w, http.StatusOK, loginTicketJSON{Ticket: t, Origin: s.ownOrigin(r), DaemonKey: s.daemonKey.Public()})
+}
+
+// loginTicketJSON is what `open` and the window open the page with: the ticket goes into the fragment of an
+// address at origin, with daemonKey, which the page holds the daemon's answer to its login to.
+type loginTicketJSON struct {
+	Ticket    string `json:"ticket"`
+	Origin    string `json:"origin" doc:"the page's origin of this start of the daemon, where the ticket works: http://<label>.localhost:<port>"`
+	DaemonKey string `json:"daemonKey" doc:"the public key of this start of the daemon, SPKI in base64url"`
 }
 
 type loginIn struct {
@@ -228,9 +237,11 @@ type loginIn struct {
 	PublicKey string `json:"publicKey"`
 }
 
-// madeLoginJSON is a new login: nothing secret.
+// madeLoginJSON is a new login: nothing secret. The page keeps daemonKey with the login and takes a proof of the
+// daemon's only under it (#108).
 type madeLoginJSON struct {
-	Login loginJSON `json:"login"`
+	Login     loginJSON `json:"login"`
+	DaemonKey string    `json:"daemonKey" doc:"the public key of this start of the daemon, SPKI in base64url"`
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -251,7 +262,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_request", "publicKey is the page's ECDSA P-256 public key as SPKI in base64url: a page older than the daemon sends none, reload it")
 		return
 	}
-	addr := listener(r)
+	addr := s.addrOf(r)
 	t, ok := s.redeem(in.Ticket, ticketLogin, addr)
 	if !ok {
 		fail(w, http.StatusUnauthorized, "unauthorized", "this ticket is used up or too old: run `durablebrowsers open` again")
@@ -264,7 +275,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		failWith(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, madeLoginJSON{Login: loginOut(l, "")})
+	s.ready()
+	writeJSON(w, http.StatusCreated, madeLoginJSON{Login: loginOut(l, ""), DaemonKey: s.daemonKey.Public()})
 }
 
 type nonceJSON struct {
@@ -279,7 +291,7 @@ func (s *Server) challenge(w http.ResponseWriter, r *http.Request) {
 		busySignin(w)
 		return
 	}
-	n, ok, err := s.signin.nonce(listener(r), now)
+	n, ok, err := s.signin.nonce(s.addrOf(r), now)
 	if err != nil {
 		failWith(w, err)
 		return
@@ -300,12 +312,14 @@ type sessionIn struct {
 	Login     string `json:"login"`
 	Nonce     string `json:"nonce"`
 	Signature string `json:"signature"`
+	Challenge string `json:"challenge,omitempty" doc:"the page's own nonce: the answer's proof is the daemon's signature on it"`
 }
 
 type bearerJSON struct {
 	Bearer    string `json:"bearer"`
 	ExpiresAt int64  `json:"expiresAt"`
 	Login     string `json:"login"`
+	Proof     string `json:"proof,omitempty" doc:"with challenge: the daemon's signature of this start on it, which the page checks before it uses the bearer"`
 }
 
 // A nonce that is unknown, used, too old or of another address is 400 stale_nonce (the page asks for a new
@@ -322,11 +336,11 @@ func (s *Server) ownerSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(in.Signature)
-	if err != nil || !keys.ValidLoginID(in.Login) || !keys.ValidChallenge(in.Nonce) {
-		fail(w, http.StatusBadRequest, "bad_request", "login is a login's id, nonce one of POST /api/v1/owner/challenge, signature base64url")
+	if err != nil || !keys.ValidLoginID(in.Login) || !keys.ValidChallenge(in.Nonce) || (in.Challenge != "" && !keys.ValidChallenge(in.Challenge)) {
+		fail(w, http.StatusBadRequest, "bad_request", "login is a login's id, nonce one of POST /api/v1/owner/challenge, signature base64url, challenge 32 to 128 of [A-Za-z0-9_-]")
 		return
 	}
-	addr, now := listener(r), s.signin.now()
+	addr, now := s.addrOf(r), s.signin.now()
 	if !s.signin.useNonce(in.Nonce, addr, now) {
 		fail(w, http.StatusBadRequest, "stale_nonce", "this nonce is used up, too old or not this daemon's: ask for a new one")
 		return
@@ -345,12 +359,17 @@ func (s *Server) ownerSession(w http.ResponseWriter, r *http.Request) {
 	if ends := time.UnixMilli(l.EndsAt); ends.Before(until) {
 		until = ends
 	}
+	proof, err := s.proof(r, in.Challenge)
+	if err != nil {
+		failWith(w, err)
+		return
+	}
 	value, err := s.signin.mint(l.ID, addr, until, now)
 	if err != nil {
 		failWith(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, bearerJSON{Bearer: value, ExpiresAt: until.UnixMilli(), Login: l.ID})
+	writeJSON(w, http.StatusOK, bearerJSON{Bearer: value, ExpiresAt: until.UnixMilli(), Login: l.ID, Proof: proof})
 }
 
 // serviceWorkerGone answers a browser that fetches a service worker's script (the request says

@@ -105,6 +105,14 @@ export function sessionsOf(state: State, workspace: string): Session[] {
   return state.sessions.filter((s) => s.workspaceId === workspace && s.state !== 'closed');
 }
 
+/* The switcher's choice that shows the sessions of every workspace. A workspace's id starts with ws_, so it
+   is never this; it is also the key of the panes kept for it. */
+export const ALL = 'all';
+
+export function openSessions(state: State): Session[] {
+  return state.sessions.filter((s) => s.state !== 'closed');
+}
+
 export function ago(then: number, now: number = Date.now()): string {
   if (!then) return 'never';
   const s = Math.max(0, Math.round((now - then) / 1000));

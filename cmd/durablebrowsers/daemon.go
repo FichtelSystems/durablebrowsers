@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,43 +61,83 @@ var callClient = &http.Client{
 // challenge, and only the daemon that holds the folder's owner.token can answer with the matching
 // proof.
 func findDaemon(c common) (string, error) {
+	base, _, err := proveDaemon(c)
+	return base, err
+}
+
+// proveDaemon is findDaemon that also gives the page's origin of the daemon's start, as its proved answer names
+// it ("" for a daemon from before #108).
+func proveDaemon(c common) (base, origin string, err error) {
 	raw, err := os.ReadFile(filepath.Join(c.data, addrFile))
 	if err != nil {
-		return "", fmt.Errorf("no daemon runs on the data folder %s (it has no %s): start `durablebrowsers serve --data %s`", c.data, addrFile, c.data)
+		return "", "", fmt.Errorf("no daemon runs on the data folder %s (it has no %s): start `durablebrowsers serve --data %s`", c.data, addrFile, c.data)
 	}
 	addr := strings.TrimSpace(string(raw))
 	host, port, err := net.SplitHostPort(addr)
 	if n, perr := strconv.Atoi(port); err != nil || host != "127.0.0.1" || perr != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("the %s of the data folder %s is not an address of 127.0.0.1: nothing was sent", addrFile, c.data)
+		return "", "", fmt.Errorf("the %s of the data folder %s is not an address of 127.0.0.1: nothing was sent", addrFile, c.data)
 	}
 	token, err := os.ReadFile(filepath.Join(c.data, "owner.token"))
 	if err != nil {
-		return "", fmt.Errorf("the data folder %s has no owner token: start `durablebrowsers serve --data %s`", c.data, c.data)
+		return "", "", fmt.Errorf("the data folder %s has no owner token: start `durablebrowsers serve --data %s`", c.data, c.data)
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
-		return "", err
+		return "", "", err
 	}
 	challenge := hex.EncodeToString(nonce)
-	base := "http://" + addr
+	base = "http://" + addr
 	notOurs := fmt.Errorf("what answers on %s is not the daemon of the data folder %s (stale %s?): nothing was sent", addr, c.data, addrFile)
 	res, err := probeClient.Get(base + "/api/v1/health?challenge=" + challenge)
 	if err != nil {
-		return "", fmt.Errorf("the daemon of the data folder %s does not answer on %s: start `durablebrowsers serve --data %s`", c.data, addr, c.data)
+		return "", "", fmt.Errorf("the daemon of the data folder %s does not answer on %s: start `durablebrowsers serve --data %s`", c.data, addr, c.data)
 	}
 	defer res.Body.Close()
 	var h struct {
-		OK    bool   `json:"ok"`
-		Proof string `json:"proof"`
+		OK     bool   `json:"ok"`
+		Proof  string `json:"proof"`
+		Origin string `json:"origin"`
 	}
 	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&h) != nil || !h.OK {
-		return "", notOurs
+		return "", "", notOurs
 	}
 	want := keys.Prove(strings.TrimSpace(string(token)), challenge)
 	if !hmac.Equal([]byte(h.Proof), []byte(want)) {
-		return "", notOurs
+		return "", "", notOurs
 	}
-	return base, nil
+	if h.Origin != "" {
+		if origin, err = pageOrigin(base, h.Origin); err != nil {
+			return "", "", err
+		}
+	}
+	return base, origin, nil
+}
+
+// pageOrigin checks the page's origin a daemon that proved itself on base names (#108): http, one label under
+// localhost, the daemon's own port, nothing else. "" (a daemon from before) is base.
+func pageOrigin(base, origin string) (string, error) {
+	if origin == "" {
+		return base, nil
+	}
+	bad := fmt.Errorf("the daemon on %s names %q as its page's address, which is no name under localhost on its port: nothing was opened", base, origin)
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", bad
+	}
+	b, err := url.Parse(base)
+	if err != nil || u.Port() == "" || u.Port() != b.Port() {
+		return "", bad
+	}
+	label, ok := strings.CutSuffix(u.Hostname(), ".localhost")
+	if !ok || len(label) < 1 || len(label) > 63 {
+		return "", bad
+	}
+	for i := 0; i < len(label); i++ {
+		if ch := label[i]; !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9') {
+			return "", bad
+		}
+	}
+	return "http://" + u.Host, nil
 }
 
 func answers(c common) bool {

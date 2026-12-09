@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, httpClient, type Net } from './client';
+import { ApiError, httpClient } from './client';
+import { signedNet } from './testdaemon';
 import { mockClient } from './mock';
 import { draftOf, fieldError, isEmpty, isSet, settingsPatch } from './settings';
 
@@ -60,14 +61,7 @@ describe('a refused field', () => {
 
   it('is read from the real answer: code, message and field', async () => {
     const body = { error: { code: 'bad_field', message: 'settings.retention.diskQuota: a size such as "500MB", "2GB", or "none"', field: 'settings.retention.diskQuota' } };
-    const n: Net = {
-      origin: 'http://127.0.0.1:4331',
-      keys: { load: async () => null, save: async () => {}, clear: async () => {} },
-      socket: () => {
-        throw new Error('no socket');
-      },
-      fetch: async () => new Response(JSON.stringify(body), { status: 400 }),
-    };
+    const { n } = await signedNet(async () => new Response(JSON.stringify(body), { status: 400 }), 'http://127.0.0.1:4331');
     const err = await httpClient(n)
       .patchSettings('ws_dev', { retention: { diskQuota: 'lots' } })
       .catch((e) => e);

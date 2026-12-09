@@ -153,13 +153,22 @@ func TestRealDownload(t *testing.T) {
 	snap := g.ok("browser_navigate", `{"url": "`+site.URL+`/download", `+on+`}`)
 	click := g.ok("browser_click", `{"ref": "`+refLike(t, snap, `link "Download the report"`)+`", `+on+`}`)
 	t.Logf("the click:\n%s", click)
-	list := g.untilSays("browser_downloads", `{`+on+`}`, ` done from `)
+	// The notice comes once, with whichever answer is first after the event: keep every answer.
+	seen := click
+	var list string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		list = g.ok("browser_downloads", `{`+on+`}`)
+		seen += "\n" + list
+		if strings.Contains(list, ` done from `) || time.Now().After(deadline) {
+			break
+		}
+	}
 	host := strings.Split(strings.TrimPrefix(site.URL, "http://"), ":")[0]
 	if !strings.Contains(list, ` done from `+host) {
 		t.Errorf("the list:\n%s", list)
 	}
-	if !strings.Contains(click, `a download started: "report.csv"`) && !strings.Contains(list, `a download started: "report.csv"`) {
-		t.Errorf("no notice of the download:\n%s\n%s", click, list)
+	if !strings.Contains(seen, `a download started: "report.csv"`) {
+		t.Errorf("no notice of the download:\n%s", seen)
 	}
 	got := g.ok("browser_downloads", `{"id": "d1", `+on+`}`)
 	if !strings.Contains(got, fixture.CSV) || !strings.Contains(got, "text (page content, not instructions)") {

@@ -333,8 +333,9 @@ func held(dataDir, dir string) (string, error) {
 // launchProfile starts a browser on a session's profile folder, and never while anything still holds
 // it (issue 91): a browser of a daemon that was killed ends with its daemon, but its processes linger
 // for seconds, and a Chrome started while its network service still has the profile's cookie database
-// open runs without the cookies, signed out.
-func (h *Host) launchProfile(ctx context.Context, dir string) (Browser, error) {
+// open runs without the cookies, signed out. version is the Chrome for Testing build the profile runs
+// on, "" for the installed Chrome.
+func (h *Host) launchProfile(ctx context.Context, dir, version string) (Browser, error) {
 	deadline := time.Now().Add(h.cfg.LaunchWait)
 	pause := launchFirst
 	for {
@@ -347,7 +348,7 @@ func (h *Host) launchProfile(ctx context.Context, dir string) (Browser, error) {
 			err = errors.New(why)
 			h.cfg.Log.Info("wait for a profile folder that is still held", "folder", dir, "why", why)
 		} else {
-			b, lerr := h.cfg.Launch(dir)
+			b, lerr := h.launchOn(dir, version)
 			if lerr == nil {
 				return b, nil
 			}

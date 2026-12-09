@@ -4,12 +4,14 @@
   import Icon, { type IconName } from './Icon.svelte';
   import Live from './Live.svelte';
   import Segmented from './Segmented.svelte';
+  import Shutter from './Shutter.svelte';
   import Spinner from './Spinner.svelte';
   import StateDot from './StateDot.svelte';
   import Switch from './Switch.svelte';
+  import WorkspaceChip from './WorkspaceChip.svelte';
   import { ApiError, type Client } from '../lib/client';
-  import { paneWidth } from '../lib/live';
   import type { Control, Key, LiveTab, Session } from '../lib/types';
+  import { sessionBrowserText } from '../lib/browsers';
   import { sessionLabel } from '../lib/shell';
   import { ago, lightWhy, lightWords, routeHash, shortUrl } from '../lib/view';
 
@@ -21,11 +23,13 @@
     focused,
     candidates,
     now,
+    wsName = () => '',
     onfocus,
     onshow,
     onclear,
     onnew,
   }: {
+    wsName?: (s: Session) => string;
     client: Client;
     session: Session | null;
     keys: Key[];
@@ -46,14 +50,11 @@
 
   let showRefs = $state(false);
 
-  // The session's tabs, from the focused pane's live socket (only that pane asks: nobody else reads
-  // them).
+  // The session's tabs, from the pane's live socket. Every pane asks and shows them, so that the focus
+  // changes only the pane's border, never its layout or its socket.
   let tabs = $state<LiveTab[]>([]);
   const selected = $derived(tabs.find((t) => t.selected));
-  const ontabs = $derived(focused ? (t: LiveTab[]) => (tabs = t) : undefined);
-  $effect(() => {
-    if (!focused) tabs = [];
-  });
+  const ontabs = (t: LiveTab[]) => (tabs = t);
 
   $effect(() => {
     const url = selected?.url ?? session?.url ?? '';
@@ -100,8 +101,9 @@
     });
   }
 
-  // Who may work in the page: both (each act in the order it comes), only the owner, or only the agent.
-  const control = $derived<Control>(session?.control ?? 'both');
+  // Who may work in the page: only the agent (the default: the pane is view only), both (each act in the
+  // order it comes), or only the owner.
+  const control = $derived<Control>(session?.control ?? 'agent');
   const controls: { value: Control; label: string; icon: IconName; title: string }[] = [
     { value: 'both', label: 'Both', icon: 'both', title: 'Both: you and the agent work together, each in the order it comes' },
     { value: 'you', label: 'You', icon: 'pointer', title: "You have control: the agent's calls wait until you give control back" },
@@ -127,6 +129,7 @@
     {#if session}
       <StateDot state={session.state} word={false} />
       <span class="name ellipsis" title={session.id}>{sessionLabel(session)}</span>
+      <WorkspaceChip name={wsName(session)} />
       <form class="bar" onsubmit={go}>
         <Icon name="globe" size={13} />
         <input class="addr mono" placeholder="Type an address" bind:value={address} oninput={() => (edited = true)} aria-label="Address of pane {index + 1}" spellcheck="false" />
@@ -146,7 +149,7 @@
   {#if session && session.state !== 'closed'}
     <div class="toolbar">
       <Segmented label="Who works in pane {index + 1}" options={controls} value={control} disabled={busy} onchange={setControl} />
-      {#if focused && session.state === 'live'}
+      {#if session.state === 'live'}
         <Switch bind:checked={showRefs} label="Show refs" />
       {/if}
       {#if session.light}
@@ -157,7 +160,7 @@
       <span class="owner ellipsis" title="Held by {owner}"><Icon name={session.keyId ? 'key' : 'profile'} size={12} />{owner}</span>
     </div>
   {/if}
-  {#if focused && session && session.state === 'live' && tabs.length}
+  {#if session && session.state === 'live'}
     <div class="tabs" role="tablist" aria-label="Tabs of pane {index + 1}">
       {#each tabs as tab (tab.id)}
         <button
@@ -188,6 +191,7 @@
             <button class="row" onclick={() => onshow(c.id)}>
               <StateDot state={c.state} word={false} />
               <span class="ellipsis">{sessionLabel(c)}</span>
+              <WorkspaceChip name={wsName(c)} />
               <span class="muted ellipsis">{c.url ? shortUrl(c.url) : ''}</span>
             </button>
           {/each}
@@ -200,11 +204,10 @@
       <Live
         {client}
         session={session.id}
-        width={paneWidth(focused)}
         {ontabs}
-        cursor={focused}
+        cursor
         tab={selected?.id}
-        showRefs={focused && showRefs}
+        {showRefs}
         interactive
         viewOnly={control === 'agent'}
       />
@@ -217,11 +220,13 @@
         <span class="muted">{session.state === 'hibernated' ? 'The next call wakes it, with its logins and on this page.' : session.reason || ''}</span>
       </div>
     {/if}
+    {#if session}<Shutter event={session.lastEvent} />{/if}
   </div>
 
   {#if session}
     <div class="foot">
       <span class="mono ellipsis">{session.lastAction || 'no call yet'}</span>
+      {#if session.browser}<span class="browser ellipsis" title="The browser it runs on">{sessionBrowserText(session.browser)}</span>{/if}
       {#if session.project}
         <a class="project ellipsis" href={routeHash({ view: 'activity', scope: 'project', id: session.project.id })} title="Activity of the project {session.project.path}"><Icon name="folder" size={11} />{session.project.name}</a>
       {/if}
@@ -347,10 +352,15 @@
     color: var(--text-3);
   }
 
+  /* One height, with or without its tabs yet: the picture below never moves. */
   .tabs {
     display: flex;
+    flex: none;
     gap: 2px;
+    box-sizing: border-box;
+    height: 31px;
     padding: 4px 6px 0;
+    scrollbar-width: none;
     border-bottom: 1px solid var(--border);
     overflow-x: auto;
   }
@@ -401,6 +411,7 @@
   }
 
   .stage {
+    position: relative;
     display: flex;
     flex: 1;
     align-items: center;
@@ -507,6 +518,11 @@
   .foot .mono {
     flex: 1;
     font-size: 11px;
+  }
+
+  .browser {
+    flex: none;
+    max-width: 40%;
   }
 
   .project {

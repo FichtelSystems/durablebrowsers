@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { parseTabs } from './client';
-import { FOCUS_WIDTH, PANE_WIDTH, paneWidth, TILE_WIDTH } from './live';
+import { FIRST_RATIO, liveWidth, PANE_MAX, TILE_MAX } from './live';
 
-describe('the sizes asked for', () => {
-  it('are small for a tile, bigger for a pane, full for the focused pane', () => {
-    expect(TILE_WIDTH).toBeLessThan(PANE_WIDTH);
-    expect(paneWidth(false)).toBe(PANE_WIDTH);
-    expect(paneWidth(true)).toBe(FOCUS_WIDTH);
-    expect(FOCUS_WIDTH).toBeGreaterThan(PANE_WIDTH);
+describe('the width asked for', () => {
+  it('is the step at or above the width the picture is shown at, in device pixels', () => {
+    expect(liveWidth(600, 2000, 16 / 10, 1)).toBe(640);
+    expect(liveWidth(600, 2000, 16 / 10, 2)).toBe(1280);
+    expect(liveWidth(641, 2000, 16 / 10, 1)).toBe(960);
+    expect(liveWidth(100, 100, 16 / 10, 1)).toBe(320);
+  });
+
+  it('follows the height when the box is wider than the picture', () => {
+    expect(liveWidth(2000, 400, 16 / 10, 1)).toBe(640);
+    expect(liveWidth(2000, 400, 0, 1)).toBe(liveWidth(2000, 400, FIRST_RATIO, 1));
+  });
+
+  it('stays in the same step for a small change of the box', () => {
+    expect(liveWidth(700, 900, 16 / 10, 1)).toBe(liveWidth(760, 900, 16 / 10, 1));
+  });
+
+  it('is capped: a tile at its own, a pane at the daemon\'s largest', () => {
+    expect(liveWidth(900, 900, 16 / 10, 2, TILE_MAX)).toBe(TILE_MAX);
+    expect(liveWidth(4000, 4000, 16 / 10, 2)).toBe(PANE_MAX);
+    expect(PANE_MAX).toBeLessThanOrEqual(1920);
   });
 });
 

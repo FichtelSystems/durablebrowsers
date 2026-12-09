@@ -19,6 +19,7 @@ func TestRealTypingAndControl(t *testing.T) {
 	if code := d.call("POST", "/api/v1/workspaces/default/sessions", owner, map[string]any{"url": site.URL + "/login"}, &s); code != 201 {
 		t.Fatalf("open: %d", code)
 	}
+	ownerHands(t, d, s.ID)
 	session := "/api/v1/sessions/" + s.ID
 	_, ticket := d.socketTicket(d.login().Value, s.ID)
 	ws, code, err := d.socket(session+"/live?width=640", "ticket="+ticket)

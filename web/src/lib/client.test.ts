@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, httpClient, NOT_THE_DAEMON, signIn, SIGNED_OUT, type Net } from './client';
-import { daemonAddr, forgetLegacyLogin, forgetServiceWorkers, LEGACY_LOGIN_ITEM, sessionMessage, type HeldLogin, type KeyStore } from './signin';
+import { ApiError, httpClient, NOT_THE_DAEMON, signIn, SIGNED_OUT, STALE_ORIGIN, type Net } from './client';
+import { daemonAddr, daemonMessage, forgetLegacyLogin, forgetServiceWorkers, LEGACY_LOGIN_ITEM, sessionMessage, type HeldLogin, type KeyStore } from './signin';
+import { challengeOf, ECDSA, enc, FakeSocket, fromB64url, newDaemonKey, type DaemonKey } from './testdaemon';
 import type { State } from './types';
 
 const state: State = { version: 't', workspaces: [], sessions: [], firstPage: 50, counts: { sessions: 0, starting: 0, live: 0, hibernated: 0, failed: 0, workspaces: {} }, keys: [], limits: { maxLive: 20, live: 0 } };
 
 type Reply = { status: number; body?: unknown; text?: string; headers?: Record<string, string> };
 
-const enc = new TextEncoder();
-const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;
-
-function keysOf(id: string | null, known: Map<string, CryptoKey>, knows: boolean) {
+function keysOf(id: string | null, known: Map<string, CryptoKey>, knows: boolean, daemonKey: Promise<DaemonKey>, madeBy: 'page' | 'window') {
   let held: HeldLogin | null | undefined = id ? undefined : null;
   const store: KeyStore & { current(): HeldLogin | null | undefined; cleared: number; replace(h: HeldLogin): void } = {
     cleared: 0,
@@ -20,7 +17,7 @@ function keysOf(id: string | null, known: Map<string, CryptoKey>, knows: boolean
       if (held === undefined && id) {
         const pair = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify']);
         if (knows) known.set(id, pair.publicKey);
-        held = { id, key: pair.privateKey };
+        held = { id, key: pair.privateKey, daemon: (await daemonKey).pub, madeBy };
       }
       return held ?? null;
     },
@@ -39,33 +36,27 @@ function keysOf(id: string | null, known: Map<string, CryptoKey>, knows: boolean
   return store;
 }
 
-class FakeSocket {
-  binaryType = '';
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  closed = false;
-  sent: string[] = [];
-  constructor(public url: string) {}
-  send(data: string) {
-    this.sent.push(data);
-  }
-  close() {
-    this.closed = true;
-  }
-  receive(msg: unknown) {
-    this.onmessage?.({ data: typeof msg === 'string' ? msg : JSON.stringify(msg) });
-  }
-}
+type Sent = { login: string; nonce: string; signature: string; challenge?: string };
 
-type Sent = { login: string; nonce: string; signature: string };
+type Proof = 'valid' | 'none' | 'other';
 
 /* How the fake daemon answers the sign-in: as the daemon does, unless a test says otherwise. */
 interface Daemon {
   knows?: boolean;
   origin?: string;
+  madeBy?: 'page' | 'window';
   challenge?: (n: number) => Reply | 'daemon';
   session?: (sent: Sent, verified: boolean) => Reply | 'daemon';
+  /* The proof in the session answer, the signature in the health answer, the first message of a socket. */
+  sessionProof?: Proof;
+  health?: Proof | Reply;
+  socket?: Proof;
+  /* Sockets hold their first message until the test releases it (FakeSocket.release). */
+  hold?: boolean;
+  /* The key a login answer names (the daemon's own when not set). */
+  loginKey?: string;
+  /* Something else answers on the port: every call gets JSON that proves nothing. */
+  stranger?: boolean;
 }
 
 const reply = (r: Reply) => new Response(r.status === 204 ? null : (r.text ?? (r.body === undefined ? '' : JSON.stringify(r.body))), { status: r.status, headers: r.headers });
@@ -73,23 +64,42 @@ const reply = (r: Reply) => new Response(r.status === 204 ? null : (r.text ?? (r
 function net(replies: Reply[], login: string | null = null, daemon: Daemon = {}) {
   const asked: { method: string; url: string; body?: string; auth?: string; credentials?: string; redirect?: string; cache?: string }[] = [];
   const signins: { path: string; auth?: string; redirect?: string; credentials?: string; cache?: string; sent?: Sent; verified?: boolean }[] = [];
+  const healths: { challenge: string; credentials?: string; redirect?: string; cache?: string }[] = [];
+  /* Everything the fake fetch was handed, whoever answered. */
+  const received: { url: string; body?: unknown }[] = [];
+  const reloads: number[] = [];
   const sockets: FakeSocket[] = [];
   const known = new Map<string, CryptoKey>();
-  const keys = keysOf(login, known, daemon.knows ?? true);
+  const key = newDaemonKey();
+  const other = newDaemonKey();
+  const addr = '127.0.0.1:4330';
+  const prove = async (kind: Proof, challenge: string) => (kind === 'none' ? undefined : await (await (kind === 'other' ? other : key)).prove(challenge, addr));
+  const keys = keysOf(login, known, daemon.knows ?? true, key, daemon.madeBy ?? 'page');
   let nonces = 0;
   let bearers = 0;
   const n: Net = {
     origin: daemon.origin ?? 'http://127.0.0.1:4330',
     keys,
+    reload: () => void reloads.push(1),
     socket: (url) => {
-      const s = new FakeSocket(url);
+      const first = prove(daemon.socket ?? 'valid', challengeOf(url)).then((proof) => (proof === undefined ? { hello: 1 } : { proof }));
+      const s = new FakeSocket(url, first, daemon.hold);
       sockets.push(s);
       return s as unknown as WebSocket;
     },
     fetch: async (input, init) => {
       const url = String(input);
+      received.push({ url, body: init?.body });
+      if (daemon.stranger) return reply({ status: 200, body: { ok: true, nonce: '0'.repeat(64), bearer: 'x', expiresAt: Date.now() + 900_000, ticket: 't', signature: 'AAAA', proof: 'AAAA' } });
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const seen = { auth: headers['Authorization'], redirect: init?.redirect, credentials: init?.credentials, cache: init?.cache };
+      if (url.includes('/api/v1/health?challenge=')) {
+        const challenge = challengeOf(url);
+        healths.push({ challenge, ...seen });
+        if (typeof daemon.health === 'object') return reply(daemon.health);
+        const signature = await prove(daemon.health ?? 'valid', challenge);
+        return reply({ status: 200, body: { ok: true, origin: n.origin, ...(signature ? { signature } : {}) } });
+      }
       if (url.endsWith('/api/v1/owner/challenge')) {
         signins.push({ path: 'challenge', ...seen });
         const r = daemon.challenge?.(nonces + 1) ?? 'daemon';
@@ -97,14 +107,16 @@ function net(replies: Reply[], login: string | null = null, daemon: Daemon = {})
       }
       if (url.endsWith('/api/v1/owner/session')) {
         const sent = JSON.parse(String(init?.body)) as Sent;
-        const key = known.get(sent.login);
+        const login = known.get(sent.login);
         const verified =
-          !!key && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64url(sent.signature), enc.encode(sessionMessage(sent.login, sent.nonce, '127.0.0.1:4330'))));
+          !!login && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, login, fromB64url(sent.signature), enc.encode(sessionMessage(sent.login, sent.nonce, addr))));
         signins.push({ path: 'session', ...seen, sent, verified });
         const r = daemon.session?.(sent, verified) ?? 'daemon';
-        if (r !== 'daemon') return reply(r);
+        const proof = await prove(daemon.sessionProof ?? 'valid', sent.challenge ?? '');
+        // An answer a test made up is the daemon's too: it gets the proof the daemon gives.
+        if (r !== 'daemon') return reply(r.status === 200 && proof ? { ...r, body: { ...(r.body as object), proof } } : r);
         return verified
-          ? reply({ status: 200, body: { bearer: `dbs_${++bearers}`, expiresAt: Date.now() + 900_000, login: sent.login } })
+          ? reply({ status: 200, body: { bearer: `dbs_${++bearers}`, expiresAt: Date.now() + 900_000, login: sent.login, ...(proof ? { proof } : {}) } })
           : reply({ status: 401, body: { error: { code: 'unauthorized', message: 'this login does not sign in here' } } });
       }
       asked.push({ method: init?.method ?? 'GET', url, body: init?.body as string | undefined, ...seen });
@@ -114,11 +126,12 @@ function net(replies: Reply[], login: string | null = null, daemon: Daemon = {})
         const sent = JSON.parse(String(init?.body)) as { publicKey: string };
         const id = (r.body as { login: { id: string } }).login.id;
         known.set(id, await crypto.subtle.importKey('spki', fromB64url(sent.publicKey), ECDSA, true, ['verify']));
+        return reply({ ...r, body: { daemonKey: daemon.loginKey ?? (await key).spki, ...(r.body as object) } });
       }
       return reply(r);
     },
   };
-  return { n, asked, sockets, keys, signins, known };
+  return { n, asked, sockets, keys, signins, healths, received, reloads, known, spki: key.then((k) => k.spki) };
 }
 
 const until = async (cond: () => boolean, ms = 3000) => {
@@ -133,7 +146,7 @@ const unauthorized: Reply = { status: 401, body: { error: { code: 'unauthorized'
 
 describe('the client', () => {
   it('turns an error answer into an ApiError with the daemon’s words', async () => {
-    const { n } = net([{ status: 409, body: { error: { code: 'exists', message: 'workspace "dev": already exists' } } }]);
+    const { n } = net([{ status: 409, body: { error: { code: 'exists', message: 'workspace "dev": already exists' } } }], 'l_abc');
     const err = await httpClient(n)
       .createWorkspace('dev')
       .catch((e) => e);
@@ -156,7 +169,7 @@ describe('the client', () => {
       { status: 200, body: { text: 'ok', isError: false } },
       { status: 200, body: { logins: [] } },
       { status: 204 },
-    ]);
+    ], 'l_abc');
     const c = httpClient(n);
     await c.closeSession('s_abc123', true);
     await c.revokeKey('k_abc');
@@ -199,7 +212,7 @@ describe('the client', () => {
       { status: 400, body: { error: { code: 'bad_file', message: 'not a replay file: not a ZIP archive' } } },
       { status: 200, text: 'jpeg' },
       { status: 200, body: { replays: [replay] } },
-    ]);
+    ], 'l_abc');
     const c = httpClient(n);
     await c.patchReplay('s_a', { name: 'x', saved: true });
     await c.deleteReplay('s_a');
@@ -229,7 +242,7 @@ describe('the client', () => {
     const { n, asked } = net([
       { status: 201, body: key },
       { status: 201, body: key },
-    ]);
+    ], 'l_abc');
     const c = httpClient(n);
     await c.createAppKey('softpipe', { maxLive: 2 }, 'core');
     await c.createAppKey('softpipe', {});
@@ -243,7 +256,7 @@ describe('the client', () => {
     const { n, asked } = net([
       { status: 201, body: key },
       { status: 201, body: key },
-    ]);
+    ], 'l_abc');
     const c = httpClient(n);
     await c.createKey('ws_dev', 'claude', 'full');
     await c.createKey('ws_dev', 'claude');
@@ -259,7 +272,7 @@ describe('the client', () => {
       { status: 200, body: key.key },
       { status: 200, body: key },
       { status: 200, body: key },
-    ]);
+    ], 'l_abc');
     const c = httpClient(n);
     await c.createKey('ws_dev', 'dash', undefined, { role: 'view', expiresAt: 1767225600000 });
     await c.patchKey('k_a', { tools: ['browser_navigate'], expiresAt: 0 });
@@ -297,8 +310,8 @@ describe('signing in', () => {
   });
 
   it('trades the ticket for a login of a new key whose private half cannot be read, and takes the ticket out of the address first', async () => {
-    const { n, asked, keys, signins } = net([unauthorized, { status: 201, body: { login: { id: 'l_new' } } }, { status: 200, body: state }]);
-    const a = at('#ticket=0a1b2c');
+    const { n, asked, keys, signins, spki } = net([unauthorized, { status: 201, body: { login: { id: 'l_new', madeBy: 'page' } } }, { status: 200, body: state }]);
+    const a = at('#ticket=0a1b2c&key=' + (await spki));
     expect(await signIn(httpClient(n), a.loc, a.hist)).toEqual(state);
     expect(a.replaced).toEqual(['/']);
     expect(asked[0].auth).toBeUndefined();
@@ -309,6 +322,8 @@ describe('signing in', () => {
     expect(sent).toMatchObject({ ticket: '0a1b2c', madeBy: 'page' });
     const held = keys.current()!;
     expect(held.id).toBe('l_new');
+    expect(held.madeBy).toBe('page');
+    expect(held.daemon).toMatchObject({ type: 'public', algorithm: { name: 'ECDSA' } });
     expect(held.key).toMatchObject({ type: 'private', extractable: false });
     await expect(crypto.subtle.exportKey('pkcs8', held.key)).rejects.toThrow();
     expect(signins[signins.length - 1]).toMatchObject({ path: 'session', verified: true, sent: { login: 'l_new' } });
@@ -316,16 +331,16 @@ describe('signing in', () => {
   });
 
   it('forgets a login the daemon does not take and uses the ticket', async () => {
-    const { n, asked, keys } = net([{ status: 201, body: { login: { id: 'l_new' } } }, { status: 200, body: state }], 'l_old', { knows: false });
-    const a = at('#ticket=0a1b2c');
+    const { n, asked, keys, spki } = net([{ status: 201, body: { login: { id: 'l_new' } } }, { status: 200, body: state }], 'l_old', { knows: false });
+    const a = at('#ticket=0a1b2c&key=' + (await spki));
     expect(await signIn(httpClient(n), a.loc, a.hist)).toEqual(state);
     expect(keys.current()?.id).toBe('l_new');
     expect(asked.map((x) => `${x.method} ${x.url.replace(n.origin, '')} ${x.auth}`)).toEqual(['POST /api/v1/owner/login undefined', 'GET /api/v1/state Bearer dbs_1']);
   });
 
   it('takes the ticket out of the address also when the login it keeps works', async () => {
-    const { n, asked } = net([{ status: 200, body: state }], 'l_abc');
-    const a = at('#ticket=0a1b2c');
+    const { n, asked, spki } = net([{ status: 200, body: state }], 'l_abc');
+    const a = at('#ticket=0a1b2c&key=' + (await spki));
     expect(await signIn(httpClient(n), a.loc, a.hist)).toEqual(state);
     expect(a.replaced).toEqual(['/']);
     expect(asked).toHaveLength(1);
@@ -350,10 +365,46 @@ describe('signing in', () => {
   });
 
   it('is nothing with a ticket that is used up', async () => {
-    const { n } = net([unauthorized, unauthorized]);
-    const a = at('#ticket=dead');
+    const { n, spki } = net([unauthorized, unauthorized]);
+    const a = at('#ticket=dead&key=' + (await spki));
     expect(await signIn(httpClient(n), a.loc, a.hist)).toBeNull();
     expect(a.replaced).toEqual(['/']);
+  });
+
+  it('takes nothing from a login answer that names another daemon than the address did', async () => {
+    const other = await newDaemonKey();
+    const { n, asked, keys, spki } = net([unauthorized, { status: 201, body: { login: { id: 'l_new' } } }], null, { loginKey: other.spki });
+    const a = at('#ticket=0a1b2c&key=' + (await spki));
+    await expect(signIn(httpClient(n), a.loc, a.hist)).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+    expect(a.replaced).toEqual(['/']);
+    expect(asked.map((x) => x.url.replace(n.origin, ''))).toEqual(['/api/v1/state', '/api/v1/owner/login']);
+    expect(keys.current()).toBeNull();
+  });
+
+  it('takes nothing from a login answer that names no daemon, and sends no ticket to a key that is none', async () => {
+    const { n, asked, keys, spki } = net([unauthorized, { status: 201, body: { login: { id: 'l_new' } } }, unauthorized], null, { loginKey: '' });
+    await expect(signIn(httpClient(n), at('#ticket=0a1b2c&key=' + (await spki)).loc, { replaceState() {} })).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+    expect(keys.current()).toBeNull();
+    const none = net([unauthorized]);
+    await expect(signIn(httpClient(none.n), at('#ticket=0a1b2c&key=AAAA').loc, { replaceState() {} })).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+    expect(none.asked.map((x) => x.url.replace(none.n.origin, ''))).toEqual(['/api/v1/state']);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('is no ticket without the key of the daemon, and leaves the address clean', async () => {
+    const { n, asked, keys } = net([unauthorized]);
+    const a = at('#ticket=0a1b2c');
+    expect(await signIn(httpClient(n), a.loc, a.hist)).toBeNull();
+    expect(a.replaced).toEqual(['/']);
+    expect(asked.map((x) => x.url.replace(n.origin, ''))).toEqual(['/api/v1/state']);
+    expect(keys.current()).toBeNull();
+  });
+
+  it('keeps who made the login, from the daemon’s answer', async () => {
+    const { n, keys, spki } = net([unauthorized, { status: 201, body: { login: { id: 'l_win', madeBy: 'window' } } }, { status: 200, body: state }]);
+    const a = at('#ticket=0a1b2c&key=' + (await spki));
+    await signIn(httpClient(n), a.loc, a.hist);
+    expect(keys.current()?.madeBy).toBe('window');
   });
 
   it('does not take a daemon that is down for being signed out', async () => {
@@ -383,7 +434,8 @@ describe('the key and its bearers', () => {
     const { n, signins } = net([{ status: 200, body: state }], 'l_abc', { session: (_s, ok) => (ok ? { status: 200, body: { bearer: 'dbs_short', expiresAt: Date.now() + 30_000 } } : 'daemon') });
     const c = httpClient(n);
     await c.state().catch(() => {});
-    expect(signins.filter((s) => s.path === 'session').map((s) => Object.keys(s.sent!).join(','))).toEqual(['login,nonce,signature']);
+    expect(signins.filter((s) => s.path === 'session').map((s) => Object.keys(s.sent!).join(','))).toEqual(['login,nonce,signature,challenge']);
+    expect(signins[1].sent!.challenge).toMatch(/^[0-9a-f]{64}$/);
     expect(signins[1].sent!.nonce).toBe('1'.padStart(64, '0'));
   });
 
@@ -505,7 +557,7 @@ describe('the key and its bearers', () => {
       },
     });
     const pair = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify']);
-    other = { id: 'l_new', key: pair.privateKey };
+    other = { id: 'l_new', key: pair.privateKey, daemon: pair.publicKey, madeBy: 'page' };
     await expect(httpClient(net1.n).state()).rejects.toMatchObject({ status: 401 });
     expect(net1.keys.current()?.id).toBe('l_new');
   });
@@ -549,10 +601,13 @@ describe('the sockets', () => {
       'POST /api/v1/owner/socket-ticket Bearer dbs_1 {"socket":"state"}',
       'POST /api/v1/owner/socket-ticket Bearer dbs_1 {"socket":"live","session":"s_a"}',
     ]);
-    expect(sockets.map((s) => s.url)).toEqual([
+    expect(sockets.map((s) => s.url.replace(/&challenge=[0-9a-f]{64}$/, ''))).toEqual([
       'ws://127.0.0.1:4330/api/v1/state/socket?ticket=st1',
       'ws://127.0.0.1:4330/api/v1/sessions/s_a/live?width=480&ticket=st2',
     ]);
+    const challenges = sockets.map((s) => challengeOf(s.url));
+    expect(challenges.every((c) => /^[0-9a-f]{64}$/.test(c))).toBe(true);
+    expect(new Set(challenges).size).toBe(2);
     expect(sockets.some((s) => s.url.includes('dbs_'))).toBe(false);
     stop();
     expect(sockets[0].closed).toBe(true);
@@ -573,19 +628,22 @@ describe('the sockets', () => {
       () => {},
     );
     await until(() => sockets.length === 1);
-    sockets[0].onopen?.();
+    await sockets[0].ready;
     sockets[0].receive({ v: 1, type: 'state', seq: 1, state: s1 });
     sockets[0].receive({ v: 1, type: 'changes', seq: 2, changes: [{ kind: 'limits', limits: { maxLive: 4, live: 1 } }] });
+    await until(() => heard.length === 2);
     expect(heard).toEqual(['whole:t', 'limits']);
 
     sockets[0].onclose?.({ code: 1006 });
     await until(() => sockets.length === 2);
     expect(sockets).toHaveLength(2);
-    sockets[1].onopen?.();
+    await sockets[1].ready;
     sockets[1].receive({ v: 1, type: 'changes', seq: 3, changes: [{ kind: 'limits', limits: { maxLive: 4, live: 2 } }] });
+    await until(() => sockets[1].sent.length === 1);
     expect(heard).toEqual(['whole:t', 'limits']);
     expect(sockets[1].sent).toEqual(['{"v":1,"type":"resync"}']);
     sockets[1].receive({ v: 1, type: 'state', seq: 1, state: { ...s1, version: 'u' } });
+    await until(() => heard.length === 3);
     expect(heard).toEqual(['whole:t', 'limits', 'whole:u']);
     stop();
   });
@@ -598,14 +656,17 @@ describe('the sockets', () => {
       () => {},
     );
     await until(() => sockets.length === 1);
+    await sockets[0].ready;
     sockets[0].receive({ v: 1, type: 'state', seq: 1, state });
     sockets[0].receive({ v: 1, type: 'changes', seq: 2, changes: [{ kind: 'tabs', tabs: [] }] });
     sockets[0].receive({ v: 2, type: 'changes', seq: 3, changes: [] });
     sockets[0].receive('{not json');
+    await until(() => sockets[0].sent.length === 1);
     expect(heard).toEqual(['whole']);
     expect(sockets[0].sent).toEqual(['{"v":1,"type":"resync"}']);
     sockets[0].receive({ v: 1, type: 'state', seq: 4, state });
     sockets[0].receive({ v: 1, type: 'changes', seq: 5, changes: [{ kind: 'keys', keys: [] }] });
+    await until(() => heard.length === 3);
     expect(heard).toEqual(['whole', 'whole', 'changes']);
   });
 
@@ -644,5 +705,265 @@ describe('the sockets', () => {
     expect(out).toBe(1);
     expect(ended).toEqual([SIGNED_OUT]);
     expect(sockets).toHaveLength(0);
+  });
+});
+
+describe('the daemon proving itself', () => {
+  const typed = 'typed secret';
+
+  it('signs the text the daemon checks: the domain, the page’s challenge and the address', async () => {
+    const challenge = 'c'.repeat(64);
+    expect(daemonMessage(challenge, 'a1b2.localhost:4330')).toBe('durablebrowsers daemon v1\x00' + challenge + '\x00a1b2.localhost:4330');
+    expect(daemonAddr('http://0123456789abcdef0123456789abcdef.localhost:4330')).toBe('0123456789abcdef0123456789abcdef.localhost:4330');
+    const daemon = await newDaemonKey();
+    const proof = await daemon.prove(challenge, '127.0.0.1:4330');
+    const verify = (m: string) => crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, daemon.pub, fromB64url(proof), enc.encode(m));
+    expect(await verify(daemonMessage(challenge, '127.0.0.1:4330'))).toBe(true);
+    expect(await verify(daemonMessage(challenge, '127.0.0.1:4331'))).toBe(false);
+    expect(await verify(daemonMessage('d'.repeat(64), '127.0.0.1:4330'))).toBe(false);
+  });
+
+  it('takes no bearer from a session answer without a proof of the daemon’s key, and keeps the login', async () => {
+    for (const sessionProof of ['none', 'other'] as const) {
+      const { n, asked, keys, signins } = net([], 'l_abc', { sessionProof });
+      const c = httpClient(n);
+      await expect(c.state()).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+      await expect(c.state()).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+      expect(asked).toHaveLength(0);
+      expect(signins.filter((s) => s.path === 'session')).toHaveLength(2);
+      expect(keys.current()?.id).toBe('l_abc');
+      expect(keys.cleared).toBe(0);
+    }
+  });
+
+  it('asks the daemon to prove itself with a fresh challenge before every call with a body, and sends the call after', async () => {
+    const { n, asked, healths, received } = net([{ status: 201, body: { id: 'ws_a' } }, { status: 204 }, { status: 204 }, { status: 200, body: state }], 'l_abc');
+    const c = httpClient(n);
+    await c.createWorkspace('a');
+    await c.renameWorkspace('ws_a', 'b');
+    await c.deleteWorkspace('ws_a');
+    await c.state();
+    expect(healths).toHaveLength(3);
+    expect(new Set(healths.map((h) => h.challenge)).size).toBe(3);
+    expect(healths.every((h) => /^[0-9a-f]{64}$/.test(h.challenge) && h.credentials === 'omit' && h.redirect === 'error' && h.cache === 'no-store')).toBe(true);
+    const order = received.filter((r) => !r.url.includes('/owner/')).map((r) => r.url.replace(n.origin, '').replace(/\?challenge=.*/, '?'));
+    expect(order).toEqual([
+      '/api/v1/health?',
+      '/api/v1/workspaces',
+      '/api/v1/health?',
+      '/api/v1/workspaces/ws_a',
+      '/api/v1/health?',
+      '/api/v1/workspaces/ws_a',
+      '/api/v1/state',
+    ]);
+    expect(asked.map((a) => a.method)).toEqual(['POST', 'PATCH', 'DELETE', 'GET']);
+  });
+
+  it('sends nothing, not even to ask, when it holds no login', async () => {
+    const { n, received } = net([]);
+    await expect(httpClient(n).createWorkspace(typed)).rejects.toMatchObject({ status: 401, code: 'unauthorized' });
+    expect(received).toHaveLength(0);
+  });
+
+  it('sends a call with a body only when the health answer carries the daemon’s signature', async () => {
+    const answers: Daemon[] = [
+      { health: 'none' },
+      { health: 'other' },
+      { health: { status: 200, text: '<html>a dev server</html>' } },
+      { health: { status: 500, body: { error: { code: 'failed', message: 'boom' } } } },
+      { health: { status: 404, body: {} } },
+    ];
+    for (const daemon of answers) {
+      const { n, asked, received, keys } = net([{ status: 201, body: {} }], 'l_abc', daemon);
+      const err = await httpClient(n)
+        .createWorkspace(typed)
+        .catch((e) => e);
+      expect(err).toMatchObject({ code: NOT_THE_DAEMON });
+      expect(err.message).toContain('nothing was');
+      expect(asked).toHaveLength(0);
+      expect(received.some((r) => r.body !== undefined && String(r.body).includes(typed))).toBe(false);
+      expect(keys.current()?.id).toBe('l_abc');
+    }
+  });
+
+  it('says that the page belongs to an earlier start when the health answer is a stale origin, and sends nothing', async () => {
+    const { n, asked } = net([], 'l_abc', { health: { status: 421, body: { error: { code: 'stale_origin', message: 'this page belongs to an earlier start' } } } });
+    await expect(httpClient(n).createWorkspace(typed)).rejects.toMatchObject({ status: 421, code: STALE_ORIGIN });
+    expect(asked).toHaveLength(0);
+  });
+
+  it('sends nothing the owner typed to a stranger that answers JSON after the daemon went away', async () => {
+    const daemon: Daemon = {};
+    const { n, received, asked } = net([{ status: 200, body: state }], 'l_abc', daemon);
+    const c = httpClient(n);
+    expect(await c.state()).toEqual(state);
+    expect(asked[0].auth).toBe('Bearer dbs_1');
+    const from = received.length;
+    daemon.stranger = true;
+    const bad = { code: NOT_THE_DAEMON };
+    await expect(c.createWorkspace(typed)).rejects.toMatchObject(bad);
+    await expect(c.patchSettings('ws_a', { retention: { diskQuota: typed } })).rejects.toMatchObject(bad);
+    await expect(c.callTool('s_a', 'browser_type', { text: 'typed' })).rejects.toMatchObject(bad);
+    await expect(c.importReplay('ws_a', new Blob([typed]))).rejects.toMatchObject(bad);
+    await expect(c.renameWorkspace('ws_a', typed)).rejects.toMatchObject(bad);
+    await expect(c.createKey('ws_a', typed)).rejects.toMatchObject(bad);
+    await expect(c.setSiteProfile('ws_a', 'example.com', 'p_a')).rejects.toMatchObject(bad);
+    await expect(c.closeSession('s_a')).rejects.toMatchObject(bad);
+    const stranger = received.slice(from);
+    expect(stranger.length).toBeGreaterThan(0);
+    expect(stranger.every((r) => r.body === undefined && r.url.includes('/api/v1/health?challenge='))).toBe(true);
+    expect(JSON.stringify(stranger)).not.toContain('typed');
+  });
+});
+
+describe('the sockets and the daemon’s proof', () => {
+  const typed = 'typed secret';
+  const tickets = (k: number) => Array.from({ length: k }, (_, i) => ({ status: 200, body: { ticket: `st${i + 1}` } }));
+
+  it('ends a state socket whose first message is no proof of the daemon, handles nothing of it, and tries again', async () => {
+    for (const socket of ['none', 'other'] as const) {
+      const { n, sockets } = net(tickets(2), 'l_abc', { socket });
+      const heard: unknown[] = [];
+      const losts: boolean[] = [];
+      const stop = httpClient(n).watchState(
+        (s) => heard.push(s),
+        (l) => losts.push(l),
+      );
+      await until(() => sockets.length === 1);
+      await sockets[0].ready;
+      sockets[0].receive({ v: 1, type: 'state', seq: 1, state });
+      await until(() => sockets[0].closed);
+      expect(heard).toEqual([]);
+      expect(losts).not.toContain(false);
+      sockets[0].onclose?.({ code: 1005 });
+      await until(() => sockets.length === 2);
+      stop();
+    }
+  });
+
+  it('handles what the daemon wrote right after its proof, in order', async () => {
+    const { n, sockets } = net(tickets(1), 'l_abc', { hold: true });
+    const heard: string[] = [];
+    const losts: boolean[] = [];
+    httpClient(n).watchState(
+      (s) => heard.push(s.version),
+      (l) => losts.push(l),
+    );
+    await until(() => sockets.length === 1);
+    let before: string[] = ['unset'];
+    await sockets[0].release(
+      [
+        { v: 1, type: 'state', seq: 1, state: { ...state, version: 'first' } },
+        { v: 1, type: 'state', seq: 1, state: { ...state, version: 'second' } },
+      ],
+      () => (before = [...heard]),
+    );
+    expect(before).toEqual([]);
+    await until(() => heard.length === 2);
+    expect(heard).toEqual(['first', 'second']);
+    expect(losts).toEqual([false]);
+  });
+
+  it('sends no input on a live socket whose first message is no proof, closes it, and ends it as a lost one', async () => {
+    for (const socket of ['none', 'other'] as const) {
+      const { n, sockets } = net(tickets(1), 'l_abc', { socket });
+      const frames: Blob[] = [];
+      const ended: number[] = [];
+      const live = httpClient(n).live(
+        's_a',
+        480,
+        (f) => frames.push(f),
+        (code) => ended.push(code),
+      );
+      await until(() => sockets.length === 1);
+      sockets[0].readyState = 1;
+      live.send({ kind: 'text', text: typed });
+      live.showRefs(true);
+      await sockets[0].ready;
+      sockets[0].receive(new Blob(['jpeg']));
+      await until(() => ended.length === 1);
+      live.send({ kind: 'text', text: typed });
+      live.showRefs(true);
+      expect(ended).toEqual([1006]);
+      expect(sockets[0].closed).toBe(true);
+      expect(sockets[0].sent).toEqual([]);
+      expect(frames).toEqual([]);
+    }
+  });
+
+  it('sends no input before the proof verified, hands on a frame that came right after it, then sends', async () => {
+    const { n, sockets } = net(tickets(1), 'l_abc', { hold: true });
+    const frames: Blob[] = [];
+    const ended: number[] = [];
+    const live = httpClient(n).live(
+      's_a',
+      480,
+      (f) => frames.push(f),
+      (code) => ended.push(code),
+    );
+    await until(() => sockets.length === 1);
+    sockets[0].readyState = 1;
+    live.send({ kind: 'key', key: 'a' });
+    let sentBefore: string[] = ['unset'];
+    await sockets[0].release([new Blob(['jpeg'])], () => {
+      live.send({ kind: 'key', key: 'b' });
+      sentBefore = [...sockets[0].sent];
+    });
+    expect(sentBefore).toEqual([]);
+    await until(() => frames.length === 1);
+    expect(await frames[0].text()).toBe('jpeg');
+    live.send({ kind: 'key', key: 'c' });
+    live.showRefs(true);
+    expect(sockets[0].sent).toEqual(['{"kind":"key","key":"c"}', '{"refs":true}']);
+    expect(ended).toEqual([]);
+  });
+
+  it('stops the watch and says so when its ticket is refused as a stale origin, and reloads only for the window’s login, until it moved', async () => {
+    const stale = { status: 421, body: { error: { code: 'stale_origin', message: 'this page belongs to an earlier start' } } };
+    for (const madeBy of ['page', 'window'] as const) {
+      const { n, sockets, reloads, asked } = net([stale], 'l_abc', { madeBy });
+      n.reloadEvery = 200;
+      let restarted = 0;
+      let out = 0;
+      const stop = httpClient(n).watchState(
+        () => {},
+        () => {},
+        () => out++,
+        () => restarted++,
+      );
+      await until(() => restarted === 1);
+      await new Promise((r) => setTimeout(r, 650));
+      // The window cancels a reload while the new daemon does not prove itself: the page asks again.
+      if (madeBy === 'window') expect(reloads.length).toBeGreaterThanOrEqual(3);
+      else expect(reloads).toHaveLength(0);
+      stop();
+      const seen = reloads.length;
+      await new Promise((r) => setTimeout(r, 450));
+      expect(reloads).toHaveLength(seen);
+      expect(restarted).toBe(1);
+      expect(out).toBe(0);
+      expect(sockets).toHaveLength(0);
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  it('signs for a new bearer, and so takes the daemon’s proof, before its next call once its state socket was lost', async () => {
+    const daemon: Daemon = {};
+    const { n, sockets, asked, received } = net([{ status: 200, body: state }, { status: 200, body: { ticket: 'st1' } }, { status: 200, body: { ticket: 'st2' } }], 'l_abc', daemon);
+    const c = httpClient(n);
+    expect(await c.state()).toEqual(state);
+    const stop = c.watchState(
+      () => {},
+      () => {},
+    );
+    await until(() => sockets.length === 1);
+    // The daemon goes away: the socket closes, and a stranger answers JSON on the port.
+    daemon.stranger = true;
+    sockets[0].onclose?.({ code: 1006 });
+    const from = received.length;
+    await expect(c.sessions({})).rejects.toMatchObject({ code: NOT_THE_DAEMON });
+    expect(received.slice(from).some((r) => r.url.includes('/api/v1/sessions'))).toBe(false);
+    expect(asked.filter((a) => a.url.includes('/api/v1/sessions'))).toHaveLength(0);
+    stop();
   });
 });

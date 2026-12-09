@@ -4,11 +4,18 @@ import { mockReplays } from './mock_replays';
 import { mockSites } from './mock_sites';
 import { mockWorkflows } from './mock_workflows';
 import { sessionOrder } from './state';
-import type { Counts, DaemonInfo, Event, EventPage, Key, Login, Profile, ProfileCookie, Project, Session, Settings, State, Tool, Workspace, WorkspaceDetail } from './types';
+import type { BrowserBuild, Browsers, Counts, DaemonInfo, PageSettings, Event, EventPage, Key, Login, Profile, ProfileCookie, Project, Session, Settings, State, Tool, Workspace, WorkspaceDetail } from './types';
 
 const FIRST_PAGE = 50;
 
 const minute = 60_000;
+
+const INSTALLED = { name: 'Chrome' as const, path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', version: '158.0.8127.108' };
+const PINNED = '131.0.6778.85';
+const BUILD_SIZE = 220 * 1024 * 1024;
+// What a channel or a major version names, as the daemon would find it: the rest is not found.
+const KNOWN: Record<string, string> = { stable: '158.0.8127.108', beta: '159.0.8200.12', dev: '160.0.8260.3', canary: '161.0.8290.0', '131': PINNED, '158': '158.0.8127.108' };
+const VERSION = /^\d+(\.\d+){3}$/;
 
 function fixtures(now: number): State {
   const ws: Workspace[] = [
@@ -271,7 +278,25 @@ export function mockClient(): Client {
     s.lastEvent = e;
   };
   const watchers = new Set<(s: State, changes: null) => void>();
+  let builds: { version: string; path: string; sizeBytes: number }[] = [
+    { version: PINNED, path: `C:\\Users\\you\\.durablebrowsers\\browsers\\${PINNED}\\chrome.exe`, sizeBytes: BUILD_SIZE },
+  ];
+  // A live session runs on what its profile is pinned to, else on the installed Chrome.
+  const syncBrowsers = () => {
+    for (const s of state.sessions) {
+      const p = s.profile ? profileList.find((x) => x.workspaceId === s.workspaceId && x.name === s.profile && !x.trashedAt) : undefined;
+      const pin = p?.mode === 'full' ? p.settings?.browser : '';
+      s.browser = s.state !== 'live' ? null : pin ? { name: 'Chrome for Testing', version: pin, pinned: true } : { name: INSTALLED.name, version: INSTALLED.version, pinned: false };
+    }
+  };
+  const buildOf = (b: { version: string; path: string; sizeBytes: number }): BrowserBuild => ({
+    ...b,
+    profiles: profileList.filter((p) => p.settings?.browser === b.version).map((p) => ({ id: p.id, name: p.name, workspaceId: p.workspaceId, trashed: !!p.trashedAt })),
+    live: state.sessions.filter((s) => s.browser?.pinned && s.browser.version === b.version).map((s) => s.id),
+  });
+  const browsersOf = (): Browsers => ({ installed: INSTALLED, builds: builds.map(buildOf), platform: 'win64' });
   const changed = () => {
+    syncBrowsers();
     state.limits.live = state.sessions.filter((s) => s.state === 'live').length;
     const copy = sent(state);
     for (const w of watchers) w(copy, null);
@@ -284,11 +309,13 @@ export function mockClient(): Client {
 
   let updateCheck = false;
   let warmBrowser = true;
+  const page: PageSettings = {};
   const mockDaemon = (): DaemonInfo => ({
     warmBrowser,
+    page: structuredClone(page),
     version: 'mock',
     dataDir: 'C:\\Users\\you\\.durablebrowsers',
-    browser: { path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', version: '140.0.0.0' },
+    browser: { path: INSTALLED.path, version: INSTALLED.version },
     updateCheck,
     ...(updateCheck ? { latest: { version: '99.0.0', url: 'https://github.com/FichtelSystems/durablebrowsers/releases/tag/v99.0.0', checkedAt: Date.now() } } : {}),
   });
@@ -334,10 +361,10 @@ export function mockClient(): Client {
   // Profiles: the ones the sessions name, with a size and the sites of their cookies; the trash holds
   // one.
   const mp = (x: Partial<Profile> & Pick<Profile, 'id' | 'workspaceId' | 'name'>): Profile => ({
-    mode: 'full', createdAt: Date.now() - 20 * 24 * 60 * minute, lastUsedAt: 0, trashedAt: 0, heldBy: null, sizeBytes: 0, sites: [], ...x,
+    mode: 'full', createdAt: Date.now() - 20 * 24 * 60 * minute, lastUsedAt: 0, trashedAt: 0, heldBy: null, sizeBytes: 0, sites: [], settings: { browser: '' }, ...x,
   });
   let profileList: Profile[] = [
-    mp({ id: 'p_gitlab01', workspaceId: 'ws_dev', name: 'gitlab', lastUsedAt: Date.now() - 4000, sizeBytes: 212 * 1024 * 1024, sites: ['git.example', 'sso.example'], heldBy: { session: 's_k3f9a2', client: 'softpipe/w-112', agent: 'softpipe', lastUsedAt: Date.now() - 4000 } }),
+    mp({ id: 'p_gitlab01', workspaceId: 'ws_dev', name: 'gitlab', settings: { browser: PINNED }, lastUsedAt: Date.now() - 4000, sizeBytes: 212 * 1024 * 1024, sites: ['git.example', 'sso.example'], heldBy: { session: 's_k3f9a2', client: 'softpipe/w-112', agent: 'softpipe', lastUsedAt: Date.now() - 4000 } }),
     mp({ id: 'p_docs0001', workspaceId: 'ws_dev', name: 'docs', lastUsedAt: Date.now() - 3 * 60 * minute, sizeBytes: 48 * 1024 * 1024, sites: ['developer.mozilla.org'], heldBy: { session: 's_p8d1w5', client: 'claude', agent: 'claude-code', lastUsedAt: Date.now() - 3 * 60 * minute } }),
     mp({ id: 'p_legacy01', workspaceId: 'ws_dev', name: 'legacy', mode: 'light', lastUsedAt: Date.now() - 26 * minute, sizeBytes: 48 * 1024, sites: ['legacy.example'] }),
     mp({ id: 'p_empty001', workspaceId: 'ws_dev', name: 'fresh', createdAt: Date.now() - minute }),
@@ -371,7 +398,7 @@ export function mockClient(): Client {
       sessions: () => state.sessions, profiles: () => profileList, keys: () => state.keys,
       workflows: workflowMocks.workflows, replays: replayMocks.replays, replay: replayMocks.replay, app,
     }),
-    state: async () => sent(state),
+    state: async () => (syncBrowsers(), sent(state)),
     async profiles(workspace, trashed) {
       syncHolders();
       return structuredClone(profileList.filter((p) => p.workspaceId === workspace && !!p.trashedAt === !!trashed));
@@ -430,7 +457,7 @@ export function mockClient(): Client {
     },
     async sessions(q) {
       const all = state.sessions
-        .filter((s) => (!q.workspace || s.workspaceId === q.workspace) && (!q.state || s.state === q.state))
+        .filter((s) => (!q.workspace || s.workspaceId === q.workspace) && (q.state ? s.state === q.state : s.state !== 'closed'))
         .sort(sessionOrder);
       const from = q.cursor ? Number(q.cursor) : 0;
       const limit = q.limit ?? 50;
@@ -455,6 +482,40 @@ export function mockClient(): Client {
     async approvalRefuse(sid, id) {
       endApproval(sid, id);
     },
+    async browsers() {
+      syncBrowsers();
+      return structuredClone(browsersOf());
+    },
+    async installBrowser(version) {
+      const v = version.trim();
+      if (!(v in KNOWN) && !VERSION.test(v) && !/^\d+$/.test(v)) throw new ApiError(400, 'bad_field', 'a channel (stable, beta, dev, canary), a major version or a full version', 'version');
+      const full = KNOWN[v] ?? (VERSION.test(v) ? v : '');
+      if (!full) throw new ApiError(404, 'not_found', `no Chrome for Testing ${v}`);
+      const there = builds.find((b) => b.version === full);
+      if (there) return { build: structuredClone(buildOf(there)), fresh: false };
+      await new Promise((r) => setTimeout(r, 400));
+      builds = [{ version: full, path: `C:\\Users\\you\\.durablebrowsers\\browsers\\${full}\\chrome.exe`, sizeBytes: BUILD_SIZE }, ...builds].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+      return { build: structuredClone(buildOf(builds.find((b) => b.version === full)!)), fresh: true };
+    },
+    async removeBrowser(version) {
+      const b = builds.find((x) => x.version === version);
+      if (!b) throw new ApiError(404, 'not_found', `Chrome for Testing ${version} is not installed`);
+      syncBrowsers();
+      const o = buildOf(b);
+      if (o.profiles.length > 0) throw new ApiError(409, 'in_use', `Chrome for Testing ${version} is pinned by profile ${o.profiles[0].name}`);
+      if (o.live.length > 0) throw new ApiError(409, 'in_use', `a browser runs on Chrome for Testing ${version}`);
+      builds = builds.filter((x) => x !== b);
+    },
+    async pinProfile(pid, version) {
+      const p = profileOf(pid);
+      if (p.trashedAt) throw new ApiError(409, 'trashed', 'the profile is in the trash');
+      if (version && p.mode !== 'full') throw new ApiError(400, 'bad_field', 'only a full profile can run on a Chrome for Testing build', 'settings.browser');
+      if (version && !builds.some((b) => b.version === version)) throw new ApiError(400, 'bad_field', `Chrome for Testing ${version} is not installed: \`durablebrowsers browsers install ${version}\` installs it`, 'settings.browser');
+      p.settings = { ...p.settings, browser: version ?? '' };
+      syncBrowsers();
+      changed();
+      return structuredClone(p);
+    },
     daemon: async () => mockDaemon(),
     async setUpdateCheck(on) {
       updateCheck = on;
@@ -462,6 +523,16 @@ export function mockClient(): Client {
     },
     async setWarmBrowser(on) {
       warmBrowser = on;
+      return mockDaemon();
+    },
+    async setPage(patch) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === 'layouts') {
+          page.layouts = { ...page.layouts, ...(v as Record<string, unknown>) };
+          for (const id of Object.keys(page.layouts)) if (page.layouts[id] === null) delete page.layouts[id];
+        } else if (v === null) delete (page as Record<string, unknown>)[k];
+        else (page as Record<string, unknown>)[k] = v;
+      }
       return mockDaemon();
     },
     login: async () => {},
@@ -473,6 +544,7 @@ export function mockClient(): Client {
     watchState(on, lost) {
       watchers.add(on);
       lost(false);
+      syncBrowsers();
       queueMicrotask(() => on(sent(state), null));
       return () => watchers.delete(on);
     },

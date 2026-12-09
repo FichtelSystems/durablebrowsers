@@ -27,8 +27,9 @@ the step; the old program is back as below. See [Install](Install.md).
 4. When the new daemon answers with the new version, it says
    `the daemon <version> answers on 127.0.0.1:<port>; sessions wake on their next call.` Your logins,
    profiles and session ids are kept. Every start of the daemon, an update's
-   too, signs the page in your browser out: run `durablebrowsers open` again. The window stays
-   signed in. The tray starts itself again from the new program within a few
+   too, gives the page a new address, signs it out and ends every view link: run
+   `durablebrowsers open` again, and an app that embeds a view link makes a new one. The window
+   signs itself in at the new address. The tray starts itself again from the new program within a few
    seconds.
 
 ## When the new one does not work

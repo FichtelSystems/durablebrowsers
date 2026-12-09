@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -166,6 +167,9 @@ type Tool struct {
 	Schema      json.RawMessage
 	ReadOnly    bool
 	Full        bool
+	// Hidden names arguments the tool takes that its schema leaves out (for the REST face, or to
+	// refuse in words of its own).
+	Hidden []string
 
 	run func(ctx context.Context, k *call, args json.RawMessage) (*Result, error)
 	// vet, when set, refuses a call before it runs and before it is logged, as the tool set does: browser_batch
@@ -248,6 +252,9 @@ func (r *Registry) Call(ctx context.Context, c Caller, name string, args json.Ra
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
+	}
+	if err := unknownArgs(tool, args); err != nil {
+		return &Result{Text: err.Error(), IsError: true}, nil
 	}
 	if tool.vet != nil {
 		if err := tool.vet(c, args); err != nil {
@@ -736,8 +743,30 @@ func (r *Registry) Patterns() []string {
 }
 
 // sameHost reports whether two names are equal or both mean this machine.
+// sameHost reports whether two hosts are one: by name, both of this machine, or one IP address however it is
+// written (an IPv4 address written short, or inside IPv6, is that IPv4 address): the daemon's address beyond
+// loopback is not opened as [::ffff:100.64.0.5] either.
 func sameHost(a, b string) bool {
-	return strings.EqualFold(a, b) || (thisMachine(a) && thisMachine(b))
+	if strings.EqualFold(a, b) || (thisMachine(a) && thisMachine(b)) {
+		return true
+	}
+	x, ok1 := hostAddr(a)
+	y, ok2 := hostAddr(b)
+	return ok1 && ok2 && x == y
+}
+
+// hostAddr is a host's IP address in one form, false for a name.
+func hostAddr(h string) (netip.Addr, bool) {
+	h = strings.Trim(h, "[]")
+	ip := net.ParseIP(h)
+	if ip == nil {
+		ip = oldIPv4(h)
+	}
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return netip.Addr{}, false
+	}
+	return address.Unembed(a), true
 }
 
 func thisMachine(h string) bool {
@@ -805,6 +834,41 @@ func head(ctx context.Context, x store.Session, p *page.Page, notes ...string) (
 		}
 	}
 	return strings.Join(parts, " · "), url
+}
+
+// unknownArgs refuses a top-level argument the tool's schema does not name: a guessed name would
+// otherwise be dropped in silence and the call answer as if it had been taken.
+func unknownArgs(tool *Tool, args json.RawMessage) error {
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(tool.Schema, &schema) != nil || schema.Properties == nil {
+		return nil
+	}
+	var got map[string]json.RawMessage
+	if json.Unmarshal(args, &got) != nil {
+		return nil // not an object: decode says so in the tool's words
+	}
+	var unknown []string
+	for k := range got {
+		// Every call may carry a wait: the host reads it whatever the tool (withWait).
+		if k == "wait" || slices.Contains(tool.Hidden, k) {
+			continue
+		}
+		if _, ok := schema.Properties[k]; !ok {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	known := make([]string, 0, len(schema.Properties))
+	for k := range schema.Properties {
+		known = append(known, k)
+	}
+	sort.Strings(known)
+	return fmt.Errorf("%s takes no argument %s; it takes: %s", tool.Name, strings.Join(unknown, ", "), strings.Join(known, ", "))
 }
 
 func decode(args json.RawMessage, into any) error {

@@ -128,7 +128,7 @@ ticket from `POST /api/v1/owner/socket-ticket`. A socket ticket opens one socket
 it was asked for: the
 state socket, or the live socket of the one session it names. A client that can send a
 header (an app, a test) may open a socket with the bearer instead. A socket that comes
-with an `Origin` opens only from the daemon's own origin, whatever `--allow` adds
+with an `Origin` opens only from the page's origin of this start of the daemon, whatever `--allow` adds
 (`403` `forbidden_origin`), with one exception: from an origin on the owner's
 `embedOrigins` (`PATCH /api/v1/daemon`), the live socket of one session
 (`GET` of exactly `/api/v1/sessions/s_<id>/live`, no encoded byte, no other case) opens with one view token in `?view=` and with nothing
@@ -148,8 +148,46 @@ lets only its own files run and connect to the daemon alone:
 connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'`.
 
-A request from a browser must carry the page's own origin. The `Host` header must name
-the daemon.
+A request from a browser must carry the page's own origin, the one of this start of the daemon
+(`http://<label>.localhost:<port>`, see "How the page signs in"). The `Host` header must name
+the daemon: `127.0.0.1`, `[::1]` or `localhost` on any port (`403` `forbidden_host` for any other
+name), or the page's origin; another name under `localhost` is `421` `stale_origin`. A connection
+that is not of loopback is refused there (`403` `forbidden_host`), whatever it names.
+
+### An address beyond loopback
+
+`serve --listen IP:PORT` (#71) serves the API and MCP on one more address of the machine (WSL's
+adapter, a VPN address) to clients on other machines: over TLS alone, to keys alone. What
+differs there from loopback:
+
+- **TLS**: the certificate is the owner's (`--tls-cert`, `--tls-key`, which must name the IP
+  address) or one the daemon made for the address in `<data>/tls/cert.pem`, self-signed, which a
+  client trusts as a file (its SHA-256 is in the daemon's log). TLS 1.2 or later, HTTP/1.1. A
+  request without TLS is `403` `tls_required`. The certificate is looked at once a minute while the
+  daemon runs: the owner's files are taken again when they change and still fit, the daemon's own is
+  made again 30 days before its end. At most 256 connections at once; one that idles ends after 2
+  minutes; headers up to 64 KB.
+- **`Host`** names that listener: its IP address, or a DNS name of its certificate (a wildcard
+  `*.example.net` for one label more; never `localhost` or a name under it), with its port (on 443
+  without one). Any other name, `localhost` and the page's origin too, is `403` `forbidden_host`.
+- **Keys alone**: a workspace key or an app key, in `Authorization`, as on loopback. The owner's
+  token and the page's bearers are not taken (`401`, as no key), and neither are a socket ticket, a
+  view token or a socket's `challenge` (`403` `local_only`): a socket opens with a key in its header.
+  A view link made there (`POST /api/v1/sessions/{id}/views`) has its token and no `embed`: the
+  embed page is on loopback. The routes of the
+  owner (`x-callers` `owner` or `token`) and the page's sign-in (`owner/login`, `owner/challenge`,
+  `owner/session`) are `403` `local_only` to everyone: `openapi.json` marks them `x-local-only`.
+- **The API and MCP alone**: only `/api/…` and `/mcp…` answer; the page, the embed page and any
+  other path are `404` `not_here`.
+- **No origin**: a request with an `Origin` is `403` `forbidden_origin`, unless it is the
+  listener's own address in `https` (`https://<Host>`) and carries `Authorization`, as some socket
+  libraries send it. An origin is compared in the scheme the daemon served: `http://…` is refused
+  there. `--allow-origin` and `embedOrigins` are the page's, and hold on loopback alone.
+- **`health`** answers `ok` and `version` alone; a `challenge` or a `key` is `400` `local_only`
+  (the proofs are for a command or a page on the daemon's machine; there the certificate proves
+  the daemon).
+
+A session's browser opens neither of the daemon's addresses.
 
 ### Caps, making room and the line
 
@@ -245,32 +283,63 @@ nothing is sent to that address.
 
 ### How the page signs in
 
-The page keeps no secret that a script of its origin could read and send on. Whatever holds
-the daemon's port serves the page's origin (`http://127.0.0.1:4330`): a program that takes the
-port while the daemon is away (down, restarting, or started on another port) serves its own
-page there, after a reload on the "down" screen or when a browser restores its tabs, and that
-page's script reads the origin's storage and uses what it finds. So the page's login is a
-signing key that no script can read, bound to the daemon's address, and everything the page is
-handed works on that address only and only in the daemon's memory.
+The page keeps no secret that a script of its origin could read and send on, and it sends nothing
+the owner typed to anything but the daemon. Whatever holds the daemon's port serves the origins of
+that port: a program that takes the port while the daemon is away (down, restarting, or started on
+another port) serves its own page there, after a reload or when a browser restores its tabs, and
+that page's script reads the origin's storage, uses what it finds, and may leave a service worker or
+cached files behind. So:
+
+- **A fresh origin for each start of the daemon (#108).** The page is served at
+  `http://<label>.localhost:<port>`, the label 32 random lowercase hex digits made at the daemon's
+  start (`health` names it as `origin`). A browser takes every name under `localhost` for this
+  machine's loopback, `[::1]` first, then `127.0.0.1`: the daemon listens on both, on the same port,
+  and does not start when another program holds `[::1]` on it. No cache, service worker or storage
+  that a program left in an origin while it held the port is ever the page's again: the next start
+  serves an origin nothing else has served, and the old ones serve nothing (below). The label is
+  no secret: whoever learns it could serve its origin only while it holds the port, which the daemon
+  that has the label holds.
+- **The page's login** is a signing key that no script can read, bound to the page's origin of the
+  start it was made in, and everything the page is handed works there only and only in the daemon's
+  memory. Every start of the daemon ends every login.
+- **The daemon proves itself** with a key of its own for each start (ECDSA P-256, in memory only,
+  never written): the page is handed its public half with the ticket and with its login, and checks
+  the daemon's signature on a challenge of its own at each bearer, on each socket and before every
+  call that changes something.
+
+Where the page is, and where it is not:
+
+- At `http://<label>.localhost:<port>` of this start: the page (`/`, `/index.html`, every path of
+  its own routes, its files) and the embed page of view links (`/embed/s_…`).
+- At `127.0.0.1`, `[::1]` and `localhost` on the port: every route of the API (commands, clients
+  and apps call there) but not the page: its paths answer `421` with a short page that says where the
+  page is (`Content-Security-Policy: default-src 'none'`, `no-store`), which runs nothing.
+- At any other name under `localhost` (an origin of an earlier start, or none of this daemon's):
+  `/api/…` and `/mcp` answer `421` `stale_origin`, every other path the same short page, before any
+  route; a request for a service worker's script is still answered with one that removes itself.
+- A request with an `Origin` comes from the page's origin of this start, an origin `--allow-origin`
+  names, or (a live socket with a view token alone) one on `embedOrigins`; else `403`
+  `forbidden_origin`. A browser's request from `http://127.0.0.1:<port>` is refused too: no page of
+  the daemon's runs there. A client that is no browser and sends the address it calls as its `Origin`
+  (some socket libraries do: `Origin: http://127.0.0.1:4330` to `127.0.0.1:4330`) is taken when it
+  shows `Authorization`: a page in that origin holds nothing the daemon gave it to show.
 
 `durablebrowsers open` writes a page into the data folder (`open.html`) that leads to
-`http://127.0.0.1:4330/?v=<16 random hex>#ticket=<ticket>` and opens that file with the program
-that opens `http` addresses, so the ticket is on no command line. The query is new each time, so
-the browser has never cached that address and fetches the page itself from the daemon, not a page
-a stranger on the port had it keep for the bare address. The daemon serves the page itself (`/`,
-`/index.html`, every path of the page's own routes, and the placeholder of an unbuilt binary)
-with `Cache-Control: no-store` and `Clear-Site-Data: "cache"`: a browser that honours it empties
-the origin's HTTP cache before the page's scripts load, so a script a stranger had it keep under a
-name the page uses is not what runs. A browser that does not honour it may run that script (#108).
-The page's files themselves, named by their content, may be cached. The daemon removes `open.html` when the ticket
+`http://<label>.localhost:4330/?v=<16 random hex>#ticket=<ticket>&key=<daemonKey>` and opens that
+file with the program that opens `http` addresses, so the ticket is on no command line. It takes the
+origin and the key from the answer of `POST /api/v1/owner/ticket`, which it asks of the daemon it
+proved through `health`, and opens nothing at an origin that is not one name under `localhost` on
+the daemon's own port. The query is new each time, so the browser fetches the page itself from the
+daemon. The daemon serves the page with `Cache-Control: no-store` and `Clear-Site-Data: "cache"`. The
+page's files themselves, named by their content, may be cached. The daemon removes `open.html` when the ticket
 in it is used, and at its start. `durablebrowsers window` opens its page the same way with a
 ticket of its own (`"madeBy": "window"`). The page:
 
 1. removes `#ticket=…` from the address, when it is there, and unregisters every service worker
-   of its origin (it registers none);
+   of its origin (it registers none). A ticket without `&key=` is no ticket;
 2. when it keeps a login (in IndexedDB, database `durablebrowsers`, store `login`: the login's
-   id and its key; per origin and so per port), signs for a bearer (below) and calls `GET
-   /api/v1/state` with it;
+   id, its key, the daemon's key and who made it; per origin and so per start), signs for a bearer
+   (below) and calls `GET /api/v1/state` with it;
 3. when the daemon does not take its login (`401` from `owner/session`), it forgets the login;
    when the address had a ticket, it makes a new key and signs in with it (below), then calls
    `state` again;
@@ -280,93 +349,129 @@ ticket of its own (`"madeBy": "window"`). The page:
 extractable (`generateKey(…, false, …)`: no script, the page's own neither, can read it, only
 sign with it), and calls `POST /api/v1/owner/login` with `{"ticket", "madeBy": "page",
 "publicKey"}`, the public half as SPKI in base64url. The daemon takes a ticket only on the
-address it was made on: the address it listens on, from its listener, never from `Host`. It
-stores the public key and that address as the login, and answers the login, nothing secret.
-What the login is made by is the ticket's: a ticket of the owner's `{"madeBy": "window"}` makes
-the window's, every other one a page's, whatever the page sends. The
-page keeps the login's id and the key in IndexedDB; a `CryptoKey` is stored as it is and stays
-not extractable.
+page's origin of the start it was made in (from the listener and the daemon's label, never from
+`Host`). It stores the public key and that origin's host as the login, and answers
+`{"login": Login, "daemonKey": "<SPKI in base64url>"}`, nothing secret. The page takes the login
+only when `daemonKey` is the `key` of its address; else nothing is stored and it says that
+something else answers. What the login is made by is the ticket's: a ticket of the owner's
+`{"madeBy": "window"}` makes the window's, every other one a page's, whatever the page sends. The
+page keeps the login's id, its key, the daemon's key and who made it in IndexedDB; a `CryptoKey` is
+stored as it is.
+
+**The daemon's proof.** The page makes a challenge of its own (32 random bytes in hex, new for each
+proof) and checks, with the daemon's key it keeps, an ECDSA signature over SHA-256 (r and s of 32
+bytes each, base64url) of the text `"durablebrowsers daemon v1\x00"` (with a NUL byte at its end),
+the challenge, a NUL byte, and the daemon's address as the page's origin names it
+(`<label>.localhost:4330`). The daemon signs only with its address, never one the request names. It
+gives that proof:
+
+- at each bearer: `owner/session` with `"challenge"` answers `"proof"`;
+- before every call of the page that changes something (every method but `GET`, the sign-in's own
+  calls and `owner/socket-ticket` aside): `GET /api/v1/health?challenge=…` answers `"signature"`,
+  and the call is sent only when it checks: what the owner typed (a secret's value, a name, a tool's
+  arguments, a file) goes to the daemon alone. `owner/socket-ticket` carries nothing typed: what it
+  could hand a stranger is the bearer, which works at no daemon, and the socket it opens proves itself
+  first;
+- when the state socket is lost (the daemon went away), the page drops the bearer it holds: its next
+  call, a read too, signs for a new bearer and so takes the daemon's proof first;
+- on a socket: the page puts `&challenge=…` in the address of the state socket and of each live
+  socket, and the daemon's first message on it is the text `{"proof": "…"}`. The page handles
+  nothing of the socket before the proof checked, and sends no input on a live socket before it.
+
+A proof that does not check, or an answer without one: the page sends nothing more, keeps no
+bearer, and shows that something else answers on the daemon's port (it keeps its login: the answer
+was not the daemon's).
 
 **A bearer.** The page calls `POST /api/v1/owner/challenge` (no body) for a nonce: 64 hex
-characters, made on and for the address the daemon listens on, for 60 seconds, once. It signs,
+characters, made on and for the page's origin of this start, for 60 seconds, once. It signs,
 with ECDSA over SHA-256, the text `"durablebrowsers session v1\x00"` (with a NUL byte at its
 end), the login's id, a NUL byte, the nonce, a NUL byte, and the daemon's address as the page's
-origin names it (`127.0.0.1:4330`), and calls `POST
-/api/v1/owner/session` with `{"login", "nonce", "signature"}`: the signature as Web Crypto makes
-it (r and s of 32 bytes each) in base64url. The daemon checks the signature with the address it
-listens on, and takes it only when that is the address the login was registered on. A page at
-`http://localhost:4330` signs `localhost:4330`, which is never the daemon's address: it is
-refused and signs the page out (`localhost` may also be `[::1]`, where another program could
-listen and pass the page's signatures on). Open the page at `127.0.0.1`, as `open` does. It answers
-`{"bearer": "dbs_…", "expiresAt": <ms>, "login": "l_…"}`: a bearer for 15 minutes (at most to the
-login's end), kept in the daemon's memory as a hash, that works on that address alone. The page
-keeps it in memory only and asks for a new one a minute before it ends. A call that is refused
-`401` with a bearer is signed for again once (a bearer that ended earlier than the page thought).
-Every request of the page follows no redirect (a redirect to a file's name could plant
-an answer in the cache), uses no cache and sends no cookie.
+origin names it (`<label>.localhost:4330`), and calls `POST
+/api/v1/owner/session` with `{"login", "nonce", "signature", "challenge"}`: the signature as Web
+Crypto makes it (r and s of 32 bytes each) in base64url. The daemon checks the signature with its
+own address, and takes it only when that is the address the login was registered on. It answers
+`{"bearer": "dbs_…", "expiresAt": <ms>, "login": "l_…", "proof": "…"}`: a bearer for 15 minutes
+(at most to the login's end), kept in the daemon's memory as a hash, that works on that address
+alone. The page uses it only when the proof checks, keeps it in memory only and asks for a new one a
+minute before it ends. A call that is refused `401` with a bearer is signed for again once (a bearer
+that ended earlier than the page thought). Every request of the page follows no redirect (a
+redirect to a file's name could plant an answer in the cache), uses no cache and sends no cookie.
 
 What the sign-in answers, and what the page does:
 
-- an answer that is not the daemon's JSON: the page signs and sends nothing more and shows that
-  something else answers on the daemon's port;
+- an answer that is not the daemon's JSON, or a proof that does not check: the page signs and
+  sends nothing more and shows that something else answers on the daemon's port;
 - `429` or `5xx` with a JSON `error`: the daemon is busy, the page shows its words and asks
   again after `Retry-After`;
 - `owner/session` `400` `stale_nonce` (used, too old, or of another address): one new nonce; a
   second in a row is "busy";
 - `owner/session` `401`: the login ended or is not this daemon's; the page forgets it, in its
   store only while the store still holds that login (another tab may have signed in anew);
+- `421` `stale_origin` (the page is of an earlier start): the state socket's watch ends and the
+  page says the daemon started again and this page belongs to its earlier start; in the window it
+  reloads, which the window turns into a sign-in at the new origin. A page in a browser never
+  reloads on it: anything could send it;
 - any other JSON `error`: the page shows the daemon's message, as "the daemon says: …".
 
-A request for a service worker's script (`Service-Worker: script`), on any path, is answered with
-a worker that unregisters itself, with `Clear-Site-Data: "cache"` and `Service-Worker-Allowed: /`
-(so that a worker registered with a scope wider than its script's folder is updated too): a worker
-a stranger registered while it held the port is replaced at its next update that reaches the daemon
-(the browser checks at a navigation, at most a day after its last check) and goes, never with the
-page.
+A request for a service worker's script (`Service-Worker: script`), on any path and any name the
+daemon answers, is answered with a worker that unregisters itself, with `Clear-Site-Data: "cache"`
+and `Service-Worker-Allowed: /`.
 
-**Every start of the daemon ends the logins of pages in browsers.** After a restart (an update,
-a reboot, `stop` and `serve`) the page in a browser says "Run `durablebrowsers open`". The
-window keeps its login: its key is in WebView2's own profile, and no stranger's page ever loads
-in the window. A new `owner.token` ends every login, the window's too. Close every tab of the daemon's address before the
-daemon starts again: a tab that is open while the daemon is down talks to whatever answers on
-the port.
+**Every start of the daemon ends every login and every view link, and moves the page.** After a
+restart (an update, a reboot, `stop` and `serve`) a tab of the earlier start says the daemon started
+again: run `durablebrowsers open`. The window signs itself in at the new origin. Whoever made a view
+link makes a new one (see "View links"). A new `owner.token` ends every login as well.
 
 What this closes:
 
-- **Replay of anything kept, at another address.** A stranger on the port reads the login's id
-  and can make the key sign whatever it is given while its page is loaded. It cannot use either
-  at the daemon on another port: a login signs in only on the address it was registered on, a
-  nonce it relays from there is that address's, and a bearer, a socket ticket or a login ticket
-  the page sends to it works only on the port the stranger holds.
-- **Replay after the daemon starts again** on the stranger's port: the new process knows none of
-  the nonces, bearers and tickets of the one before, and the logins of pages ended at its start. A key a
-  stranger's script kept (a tab of its page left open, or the key posted to an origin of its own:
-  a `CryptoKey` is not extractable but can be handed to another page) signs the new daemon's
-  nonces and is refused.
+- **Code a stranger left in an origin** (a service worker, a cached page or script, storage): it
+  stays in an origin the page never uses again, and no request from there is taken: a call or a
+  socket with that origin is refused, and the earlier origin's name reaches no route. The ticket of
+  the next `open` goes to an origin the stranger never served.
+- **A stranger that answers while the daemon is down**: an open page gets no proof from it, so it
+  takes no bearer, opens no socket it handles, and sends nothing the owner typed; what it still
+  sends to such a program is a bearer and a socket ticket, which work at no daemon (they are of
+  this start's memory and origin), and the ids in the addresses of its reads.
+- **Replay of anything kept, at another address or after the daemon starts again**: a login signs
+  in only on the origin it was registered on, which is of one start; a nonce, a bearer, a socket
+  ticket or a login ticket works only in the memory of the daemon that made it, on its origin.
 - **The window** (below): it loads no page of a stranger's.
+- **A view token a stranger was sent (#141)**: the embed page's address carries its token, so a
+  reload of the frame sends it to whatever answers on the port, and the embed page tries its socket
+  there with it. Every start ends every view link, so what a stranger heard while the daemon was
+  away shows nothing at the daemon that comes back.
 - A page from before the keys kept its login's value in `localStorage`
   (`durablebrowsers.login`): such a value signs in no more (migration 23 ended them, and a
   `dbl_…` bearer is refused), and the page removes it.
 
-What it does not close (#108, after 1.0: a fresh origin for each start of the daemon, and the
-daemon proving itself to the page again):
+What it does not close:
 
-- Code a stranger leaves in the origin: a service worker it registered runs in the origin until
-  its update reaches the daemon (the browser checks at a navigation, at most a day later), and
-  could take the ticket of the next `open` and register a key of its own.
-- While the daemon is down, an open page talks to whatever answers JSON on the port: the bearer
-  it sends is useless elsewhere, but what the owner types in it goes there.
+- A page the browser loads from a stranger that holds the port is the stranger's page: it can show
+  anything and ask for anything. The page's checks protect the daemon's own page; they cannot make a
+  page of the stranger's honest. A tab of an earlier start that reloads while a stranger holds the
+  port shows the stranger's page: close the tabs of the daemon before it starts again.
+- The moment between the proof and the call it guards: a call goes on a connection of its own,
+  so a stranger that takes the port in the milliseconds between them would get that call.
+- Between `open`'s proof of the daemon and the page's load: a stranger that takes the port then
+  serves the page's new origin first.
 - A stranger that can read the data folder (the owner's token) or the browser's profile, or that
   answers `401` and so signs the page out.
+- Nothing: the page's own settings (the theme, the chosen workspace, the panes' layout) are not kept
+  in the browser, whose storage is per origin and so per start, but by the daemon (`page` of
+  `GET /api/v1/daemon`, "The page's settings"). They are no secret; only the owner's page or token
+  reads and writes them.
 
 **The window.** The window checks, before it lets a navigation of its origin go on, that the
 daemon of its data folder answers there and proves it holds the folder's `owner.token` (`health`
-with a challenge, as every command does). Its first navigation is to its origin with a window
-ticket in the fragment, made only after that proof; it writes nothing into the page. A stranger
-on the port gets no navigation of the window, so no page of its own runs there.
+with a challenge, as every command does), and that the page's origin it signed in at is still the
+daemon's (`health`'s `origin`). Its first navigation is to the page's origin of the start with a
+window ticket and the daemon's key in the fragment, made only after that proof; it writes nothing
+into the page. A navigation to the page's origin of an earlier start (the page reloads after the
+daemon started again) is cancelled, and the window signs in at the new origin with a new ticket. A
+stranger on the port gets no navigation of the window, so no page of its own runs there.
 
-A ticket works once, for 60 seconds, on the address it was made on. A login signs in for 30
-days from when it was made, until the owner ends it, and a page's also until the daemon starts
+A ticket works once, for 60 seconds, on the page's origin of the start it was made in. A login
+signs in for 30 days from when it was made, until the owner ends it, and until the daemon starts
 again: `durablebrowsers logins` lists them,
 `logins end ID` ends one (`DELETE /api/v1/owner/logins/{id}`), `logins end --all` every one
 (`DELETE /api/v1/owner/logins`). A daemon that has to make a new `owner.token`, because it was
@@ -379,11 +484,11 @@ ended more than 30 days ago is deleted when the next login is made.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `/api/v1/health` | | `{"ok": true, "version": "0.1.0"}`. With `?challenge=<32 to 128 characters of [A-Za-z0-9_-]>` also `"proof"`: the hex HMAC-SHA256 under the owner's token of `"durablebrowsers health proof v1\x00"` (the text, with a NUL byte at its end) followed by the challenge, never of the bare challenge: anyone who reaches the port may ask for a proof of a text of their choice, so this HMAC must be usable for nothing else keyed by the token. Any other challenge: `400`, no proof. A command checks the proof before it sends the token anywhere. With the challenge and `&key=<id>` (the id of a key `dbk_<id>_<secret>`, 1 to 64 of [A-Za-z0-9]) also `"keyProofs"`: two hex HMAC-SHA256 of `"durablebrowsers key proof v1\x00"`, the id, a NUL byte and the challenge, the first under the key's stored hash (SHA-256 of the secret, the text after the second `_`), the second under the hash of the secret its last rotation kept while its grace lasts. The key's holder makes the same from its secret and sends the key only when one matches (`mcp --url` without `--data`): the bridge asks on each connection it opens, over that connection, before the first request that carries the key. Whoever holds the stored hash (a copy of the database: a backup, `*.pre-update`) can make these proofs and so pass for the daemon to the key's holder: such a copy is kept as the keys are. One who knows a key's id (ids are random but not secret) can see when the key's state changes (revoked, rotated) by asking with one challenge again; nothing else. At most 200 key proofs a second, on a limit of their own: over it `429` `rate_limited` with `Retry-After: 1`. A slot with no working secret behind it (an id with no key, a revoked or ended key, no kept secret) holds a decoy: the same HMAC under a key derived from the owner's token, as long and as stable, so the answer says nothing of which ids exist. A `key` that is not of that form, or without a challenge: `400` |
-| POST | `/api/v1/owner/login` | `{"ticket": "…", "madeBy": "page", "publicKey": "<SPKI of an ECDSA P-256 key, base64url>"}`; `madeBy` is `page` (the default) or `window` and is not what decides: a window's ticket makes a login of the window's, every other ticket a page's | `201` `{"login": Login}`, nothing secret. No key, or not one of P-256: `400` (a page older than the daemon: reload it). A ticket used up, too old, or made on another address: `401`. See "How the page signs in" |
+| GET | `/api/v1/health` | | `{"ok": true, "version": "0.1.0", "origin": "http://<label>.localhost:4330"}`: `origin` is the page's origin of this start (a new one at every start). With a challenge also `"signature"`: the daemon's proof of this start on it (see "How the page signs in"), which the page checks with `owner/login`'s `daemonKey`. With `?challenge=<32 to 128 characters of [A-Za-z0-9_-]>` also `"proof"`: the hex HMAC-SHA256 under the owner's token of `"durablebrowsers health proof v1\x00"` (the text, with a NUL byte at its end) followed by the challenge, never of the bare challenge: anyone who reaches the port may ask for a proof of a text of their choice, so this HMAC must be usable for nothing else keyed by the token. Any other challenge: `400`, no proof. A command checks the proof before it sends the token anywhere. With the challenge and `&key=<id>` (the id of a key `dbk_<id>_<secret>`, 1 to 64 of [A-Za-z0-9]) also `"keyProofs"`: two hex HMAC-SHA256 of `"durablebrowsers key proof v1\x00"`, the id, a NUL byte and the challenge, the first under the key's stored hash (SHA-256 of the secret, the text after the second `_`), the second under the hash of the secret its last rotation kept while its grace lasts. The key's holder makes the same from its secret and sends the key only when one matches (`mcp --url` without `--data`): the bridge asks on each connection it opens, over that connection, before the first request that carries the key. Whoever holds the stored hash (a copy of the database: a backup, `*.pre-update`) can make these proofs and so pass for the daemon to the key's holder: such a copy is kept as the keys are. One who knows a key's id (ids are random but not secret) can see when the key's state changes (revoked, rotated) by asking with one challenge again; nothing else. At most 200 key proofs a second, on a limit of their own: over it `429` `rate_limited` with `Retry-After: 1`. A slot with no working secret behind it (an id with no key, a revoked or ended key, no kept secret) holds a decoy: the same HMAC under a key derived from the owner's token, as long and as stable, so the answer says nothing of which ids exist. A `key` that is not of that form, or without a challenge: `400`. On an address beyond loopback (`serve --listen`): `{"ok": true, "version": …}` alone, and a challenge or a key is `400` `local_only` |
+| POST | `/api/v1/owner/login` | `{"ticket": "…", "madeBy": "page", "publicKey": "<SPKI of an ECDSA P-256 key, base64url>"}`; `madeBy` is `page` (the default) or `window` and is not what decides: a window's ticket makes a login of the window's, every other ticket a page's | `201` `{"login": Login, "daemonKey": "<SPKI in base64url>"}`, nothing secret: `daemonKey` is the public key of this start of the daemon. No key, or not one of P-256: `400` (a page older than the daemon: reload it). A ticket used up, too old, or made on another address: `401`. See "How the page signs in" |
 | POST | `/api/v1/owner/challenge` | none; no login or key needed | `{"nonce": "<64 hex>"}`: may be signed once, within 60 seconds, on this address. More than 200 challenges and sessions in one second, for everyone together, or 12000 nonces waiting: `429` with `Retry-After: 1` |
-| POST | `/api/v1/owner/session` | `{"login": "l_…", "nonce": "…", "signature": "<base64url>"}`; no login or key needed | `{"bearer": "dbs_…", "expiresAt": 0, "login": "l_…"}`: works for 15 minutes (at most to the login's end), on this address, until the daemon stops. A nonce used up, too old or made on another address: `400` `stale_nonce`; a malformed body: `400`; a login that ended, is unknown, was registered on another address, or a signature that does not check: `401`. The same limit as `challenge`. Nothing of the request is logged |
-| POST | `/api/v1/owner/ticket` | optional `{"madeBy": "window"}` | `{"ticket": "…"}`: works once, within 60 seconds, on this address; the owner's token only, for `durablebrowsers open` and `window` |
+| POST | `/api/v1/owner/session` | `{"login": "l_…", "nonce": "…", "signature": "<base64url>", "challenge": "…"}` (`challenge`, the page's own, optional: 32 to 128 of [A-Za-z0-9_-]); no login or key needed | `{"bearer": "dbs_…", "expiresAt": 0, "login": "l_…", "proof": "…"}`, `proof` (with a challenge) the daemon's signature on it: works for 15 minutes (at most to the login's end), on this address, until the daemon stops. A nonce used up, too old or made on another address: `400` `stale_nonce`; a malformed body: `400`; a login that ended, is unknown, was registered on another address, or a signature that does not check: `401`. The same limit as `challenge`. Nothing of the request is logged |
+| POST | `/api/v1/owner/ticket` | optional `{"madeBy": "window"}` | `{"ticket": "…", "origin": "http://<label>.localhost:4330", "daemonKey": "<SPKI in base64url>"}`: works once, within 60 seconds, on the page's origin of this start, `origin`, where `open` opens the page with the ticket and `daemonKey` in the fragment; the owner's token only, for `durablebrowsers open` and `window` |
 | POST | `/api/v1/owner/socket-ticket` | `{"socket": "state"}` or `{"socket": "live", "session": "s_…"}` | `{"ticket": "…"}`; owner only: opens that one socket within 30 seconds |
 | GET | `/api/v1/owner/logins` | | `{"logins": [Login]}`: the logins that still sign in, newest first; owner only |
 | DELETE | `/api/v1/owner/logins` | | `{"ended": 3}`; every login stops working and their sockets close with 4401; the owner's token only |
@@ -393,9 +498,12 @@ ended more than 30 days ago is deleted when the next login is made.
 | GET | `/api/v1/janitor/plan` | | `{"acts": [JanitorAct]}`: what the janitor's next run would do now, in its order; changes nothing. Owner only, for `durablebrowsers gc --dry-run` |
 | POST | `/api/v1/janitor/run` | | `{"acts": [JanitorAct]}`: runs the janitor once now, as its minute does, and answers what it did; each act is also an event of kind `janitor` with its `rule`. Owner only, for `durablebrowsers gc` |
 | GET | `/api/v1/state` | | `State`: the first page of sessions and the counts |
-| GET | `/api/v1/state/socket?ticket=…` | WebSocket | a whole `State` after connecting, then what changed, at most ten messages a second: see "The state socket" |
+| GET | `/api/v1/state/socket?ticket=…` | WebSocket | a whole `State` after connecting, then what changed, at most ten messages a second: see "The state socket". With `&challenge=…` (the page's) the first message is `{"proof": "…"}`, the daemon's signature on it; a challenge that is not 32 to 128 of [A-Za-z0-9_-] is `400` |
 | GET | `/api/v1/daemon` | | `DaemonInfo`: the browser in use, the data folder and the daemon's settings, and `latest` when the check for a newer release found one; owner only, a key gets `403` (see "Needs you and the daemon" and "The check for a newer release") |
-| PATCH | `/api/v1/daemon` | `{"embedOrigins": ["https://board.example"], "updateCheck": true, "warmBrowser": false}`, each optional; `null` puts a default back (none; off; `true`) | `DaemonInfo`; owner only (a key or an app key gets `403`). Anything wrong changes nothing. `warmBrowser` is `true` or `false` (else `400` `bad_field`) and holds at once: off ends every shared browser no session uses. Each origin is `http` or `https`, a host and a port, nothing else (no path, user, wildcard, `*` or keyword), at most 20. The host is a name or an IPv4 address as a browser writes it (`127.0.0.1`, not `127.1`); an IPv6 address is refused, since CSP `frame-ancestors` has no form for one and a browser ignores it; it is kept as a browser sends it (lowercase, without the scheme's own port). A wrong one is `400` `bad_field` with `"field": "embedOrigins.0"`; another member is `400` `bad_field`. `{"updateCheck": true}` turns the check for a newer release on, `false` or `null` off (a non-boolean is `400` `bad_field`): see "The check for a newer release" |
+| PATCH | `/api/v1/daemon` | `{"embedOrigins": ["https://board.example"], "updateCheck": true, "warmBrowser": false, "page": {"theme": "light"}}`, each optional ("The page's settings" for `page`); `null` puts a default back (none; off; `true`) | `DaemonInfo`; owner only (a key or an app key gets `403`). Anything wrong changes nothing. `warmBrowser` is `true` or `false` (else `400` `bad_field`) and holds at once: off ends every shared browser no session uses. Each origin is `http` or `https`, a host and a port, nothing else (no path, user, wildcard, `*` or keyword), at most 20. The host is a name or an IPv4 address as a browser writes it (`127.0.0.1`, not `127.1`); an IPv6 address is refused, since CSP `frame-ancestors` has no form for one and a browser ignores it; it is kept as a browser sends it (lowercase, without the scheme's own port). A wrong one is `400` `bad_field` with `"field": "embedOrigins.0"`; another member is `400` `bad_field`. `{"updateCheck": true}` turns the check for a newer release on, `false` or `null` off (a non-boolean is `400` `bad_field`): see "The check for a newer release" |
+| GET | `/api/v1/browsers` | | `Browsers`: the installed Chrome and the Chrome for Testing builds in the data folder, with the profiles that pin each and the sessions that run on it; owner only (see "Browsers") |
+| POST | `/api/v1/browsers` | `{"version": "stable"}`: `stable` (also when empty), `beta`, `dev`, `canary`, a milestone (`"157"`) or a version (`"157.0.8103.78"`) | `201` `{"build": BrowserBuild, "fresh": true}` with a build it downloaded into the data folder, `200` with `"fresh": false` for one that was there already; the request waits for the download (about 200 MB). Owner only. Another word: `400` `bad_field` at `version`; a version Chrome for Testing does not have: `404`; a system it has no build for: `501` `no_platform`; its lists or the archive did not come as they should (an answer that is not 200, a length or MD5 that does not match): `502` `download_failed`, and nothing is left behind |
+| DELETE | `/api/v1/browsers/{version}` | | `204`: the build's folder is deleted; owner only. `409` `in_use` while a profile pins it (in the trash too) or a browser runs on it; `404` when it is not installed |
 | GET | `/api/v1/openapi.json` | | the description of every route and tool as OpenAPI 3.1, generated by the daemon from its route table and its tool registry (see "The description"). Any caller: the owner, any key, a view key too; without one `401` |
 | GET | `/api/v1/workspaces` | | `{"workspaces": [Workspace]}`, oldest first: every one for the owner, those it manages for an app key, its own for a key |
 | POST | `/api/v1/workspaces` | `{"name": "dev"}` | `201` `Workspace`; owner or app. An app's is managed by it, within its `maxWorkspaces` (`503` `busy`). Names are one set for everyone, apps and owner: a name in use is `409` `exists`, whoever holds it. No name starts with `ws_`, how ids look (`400` `bad_field`, `"field": "name"`): a `{ws}` that starts with `ws_` is looked up as an id only. An app may not take `default` |
@@ -412,7 +520,7 @@ ended more than 30 days ago is deleted when the next login is made.
 | POST | `/api/v1/keys/{id}/rotate` | `{"grace": "1h"}`, optional: `0s` (any zero) to `7d`, `1h` without it | `200` `{"key": Key, "secret": "dbk_…"}`, `Cache-Control: no-store`: a new secret for the same id, never shown again; the old one works until `key.oldSecretUntil` ("Ends and rotation"). Owner or app: an app rotates the keys of its workspaces, any other key, its own too, is `404` to it. A revoked key is `404`; a wrong grace `400` `bad_field` with `"field": "grace"` |
 | GET | `/api/v1/workspaces/{ws}/profiles` | `?trashed=1` lists the trash instead; the owner may list the trash of a deleted workspace by its id | `{"profiles": [Profile]}` by name; a key reads its own workspace's |
 | POST | `/api/v1/workspaces/{ws}/profiles` | `{"name": "shop", "settings": {"device": "iphone 15"}, "mode": "light"}`, `settings` and `mode` optional | `201` `Profile`; a key of the workspace may. `mode` is `full` (the default) or `light` ("Light profiles and forks"); another is `400` `bad_field` at `mode`. A name in use among the profiles outside the trash: `409` `exists`. A workspace above its `diskQuota`: `507` `quota` (also for a session that names a profile that does not exist yet) |
-| PATCH | `/api/v1/profiles/{id}` | `{"name": "store", "settings": {"device": null}, "mode": "light"}`, each optional | `Profile`; owner or app. `settings` is a merge patch as a workspace's: `null` puts the workspace's device, motion or light back (`"light"` is set as a whole: the members given are the profile's, the others the workspace's). `mode` (`full` or `light`, another is `400` `bad_field` at `mode`) changes what the profile keeps and so its session's kind: a session that is live on it is put to sleep first (a call that runs on it ends; the step says `its profile became light`) and wakes in the new kind on its next call, and the cookies are carried (full to light: read from a browser started for the moment on the folder into the sealed file; light to full: from the file into the folder). localStorage and IndexedDB stay where they were made: the folder's while it is light, the file's while it is full. The mode is changed first, then the rest; `409` `profile_busy` while a clone, a reset or another change of mode runs. `409` `exists` for a taken name, `409` `trashed` for a profile in the trash |
+| PATCH | `/api/v1/profiles/{id}` | `{"name": "store", "settings": {"device": null}, "mode": "light"}`, each optional | `Profile`; owner or app. `settings` is a merge patch as a workspace's: `null` puts the workspace's device, motion or light back (`"light"` is set as a whole: the members given are the profile's, the others the workspace's). `"browser": "157.0.8103.78"` pins a full profile to an installed Chrome for Testing build, `null` puts the installed Chrome back ("Browsers"): a build that is not installed, a word that is no version, or a pin on a light profile (also a change to `light` while it is pinned) is `400` `bad_field` at `settings.browser`; a live session on it gets a browser of the new one at its next call (`recycled: the profile runs on Chrome for Testing 157.0.8103.78 now`). `mode` (`full` or `light`, another is `400` `bad_field` at `mode`) changes what the profile keeps and so its session's kind: a session that is live on it is put to sleep first (a call that runs on it ends; the step says `its profile became light`) and wakes in the new kind on its next call, and the cookies are carried (full to light: read from a browser started for the moment on the folder into the sealed file; light to full: from the file into the folder). localStorage and IndexedDB stay where they were made: the folder's while it is light, the file's while it is full. The mode is changed first, then the rest; `409` `profile_busy` while a clone, a reset or another change of mode runs. `409` `exists` for a taken name, `409` `trashed` for a profile in the trash |
 | DELETE | `/api/v1/profiles/{id}` | | `204`; owner or app. Puts it in the trash, then closes its session (a call that runs is ended; a session that is left is closed at its next wake); its name is free again, its folder stays. `?purge=1` deletes a profile that is in the trash for good, folder first (retried while a browser that just ended holds it, for up to 30 s): `409` `not_trashed` for one that is not, `409` `in_use` while a session that is not closed has it, `409` `purging` while another purge of it runs; `500` `failed` when the folder stays held, and the profile stays in the trash, possibly half deleted: purge it again rather than restore it |
 | POST | `/api/v1/profiles/{id}/restore` | | `Profile`; owner or app. `409` `exists` when its name was taken meanwhile (rename the other first), `404` when its workspace was deleted, `409` `purging` during a purge |
 | POST | `/api/v1/profiles/{id}/clone` | `{"name": "shop copy"}` | `201` `Profile`; owner or app. A new profile of the same workspace with a copy of the folder (settings too; Chrome's lock files are left out), so a session on it is signed in where the source is. `409` `in_use` while a browser runs on the source (a session that is live or starting; one that sleeps does not), `409` `trashed`, `409` `exists`, `409` `profile_busy` (another clone or reset of it runs), `507` `quota`. While it copies, a call on a session that sleeps on the source waits for the copy and then wakes it as it always does, and an open of the profile is `409` `profile_busy`: try again |
@@ -441,9 +549,9 @@ ended more than 30 days ago is deleted when the next login is made.
 | DELETE | `/api/v1/workspaces/{ws}/secrets/{name}` | | `204`; owner only; `404` for none |
 | GET | `/api/v1/tools` | | `{"tools": [Tool]}`: the caller's tools, a key's set or every one for the owner |
 | POST | `/api/v1/sessions/{id}/tools/{name}` | the tool's arguments, at most 1 MiB, and for `browser_upload` and `browser_render` 28 MB (the bytes of their files); a larger body is `413` `too_large` | `ToolResult`; a tool that is not in the key's set is `403` `not_in_tool_set`, one that does not exist `404`; any tool of a view key `403` `view_role`. The answer has a `Server-Timing` header, `daemon;dur=3.20, browser;dur=41.50` in milliseconds: the daemon's own share of the call and the time it waited for the browser (`durablebrowsers bench` reads it) |
-| GET | `/api/v1/sessions/{id}/live?width=640&ticket=…` | WebSocket | binary messages, each one whole JPEG picture of the session's page. `?view=dbv_…` instead opens it with a view token of this session (see "View links") |
+| GET | `/api/v1/sessions/{id}/live?width=640&ticket=…` | WebSocket | binary messages, each one whole JPEG picture of the session's page. `?view=dbv_…` instead opens it with a view token of this session (see "View links"). With `&challenge=…` (the page's) the first message is `{"proof": "…"}`, before any other: the page sends no input before it checked |
 | GET | `/api/v1/sessions/{id}/cdp` | WebSocket, the key as a bearer header | the DevTools Protocol, scoped to this session (see "The CDP door"). A key without `cdp` is `403` `no_cdp`, a view key `403` `view_role`, a session the caller may not work on `404`, a closed one `410` `closed`, one whose door is open already `409` `busy`, one that was given a secret `409` `secret_filled`, a request that is no WebSocket upgrade `426` `upgrade_required` |
-| POST | `/api/v1/sessions/{id}/views` | `{"for": "30m"}`, optional | `201` `{"view": View, "token": "dbv_…", "embed": "/embed/s_…?t=dbv_…"}`, `Cache-Control: no-store`; the token is never shown again. Whoever may work on the session: the owner, a key of its workspace, the app that manages it. `for` is from `1m` to `24h`, `1h` without it (else `400` `bad_field`, `"field": "for"`). A closed session is `410` `closed` |
+| POST | `/api/v1/sessions/{id}/views` | `{"for": "30m"}`, optional | `201` `{"view": View, "token": "dbv_…", "embed": "http://<label>.localhost:4330/embed/s_…?t=dbv_…"}`, `embed` the embed page's address on the page's origin of this start (the link ends at the daemon's next start, as that address does: make a new one then), `Cache-Control: no-store`; the token is never shown again. Whoever may work on the session: the owner, a key of its workspace, the app that manages it. `for` is from `1m` to `24h`, `1h` without it (else `400` `bad_field`, `"field": "for"`). A closed session is `410` `closed` |
 | GET | `/api/v1/sessions/{id}/views` | | `{"views": [View]}`: the session's view tokens that still show, newest first |
 | DELETE | `/api/v1/sessions/{id}/views/{view}` | | `204`; the token stops working and its sockets close with 4401. `404` for one that ended already or is of another session |
 | GET | `/api/v1/sessions/{id}/replay` | `?after=0&limit=100`, both optional; `limit` at most 500 | `ReplayPage`: the session's replay and its steps after step `after`, in order; `next` is the `after` of the next page, `""` at the end. Owner only (a key is `403`). A session without a replay is `404`, also once replayDelete deleted it; a saved replay outlives its session's record. See "Replays" |
@@ -471,7 +579,7 @@ ended more than 30 days ago is deleted when the next login is made.
 | DELETE | `/api/v1/site-notes/{id}` | | `204`; owner or app |
 | GET | `/api/v1/workspaces/{ws}/projects` | | `{"projects": [ProjectSummary]}`, the one used last first; any caller of the workspace |
 | GET | `/api/v1/projects/{id}` | | `ProjectDetail`: the project with its newest 100 sessions (those not closed first), its workflows, its notes and (for the owner) the saved replays of its sessions |
-| GET | `/embed/{id}?t=dbv_…` | | the embed page: the session's live picture alone, for a frame of another app's page (see "View links"). `401` and a line of text when the token does not show this session |
+| GET | `/embed/{id}?t=dbv_…` | | the embed page: the session's live picture alone, for a frame of another app's page (see "View links"), on the page's origin of this start only (`421` elsewhere). `401` and a line of text when the token does not show this session |
 | POST | `/mcp` | MCP | not for the page |
 
 A page of events never repeats an event and never skips one, also while new ones are
@@ -525,8 +633,8 @@ number that is not finite), is dropped without an answer, and so is every messag
 has ended. With control `agent` ("Control") the acts are dropped. A key's socket and a view
 token's take no input.
 
-**Control.** `control` of a session says who may work in its page: `both` (the default), `you`
-(the owner) or `agent`. The owner sets it with `PATCH /api/v1/sessions/{id}`; the state and the
+**Control.** `control` of a session says who may work in its page: `agent` (the default), `both`
+or `you` (the owner). The owner sets it with `PATCH /api/v1/sessions/{id}`; the state and the
 session show it as `control`, and the state socket pushes a change like any other.
 
 - `both`: the owner's acts and the agents' calls take the session's turn in the order they arrive.
@@ -542,16 +650,16 @@ session show it as `control`, and the state socket pushes a change like any othe
 - `agent`: the pane is view-only: the page shows it ("view only") and sends no input, and the
   daemon drops what still arrives.
 - Control belongs to the session, not to its browser: a sleep and a wake keep it. A close forgets it,
-  and so does a stop or restart of the daemon (it is held in memory, in no table: a session never
-  comes back from a restart locked against the agents).
+  and so does a stop or restart of the daemon, which starts every session on `agent` again (it is held
+  in memory, in no table: a session never comes back from a restart locked against the agents).
 - **Pause** is the host's own pause: the browser of a session with a profile ends and the session
   sleeps (`DELETE /api/v1/sessions/{id}?keep=1`; "Pause all" in the tray is `POST /api/v1/hibernate`
   for every live session with a profile). It holds the session without taking it; the next call wakes
   it. A session without a profile has nothing to wake to and stays live.
 
-**Size and pace.** `width` (160 to 1920) is the width of the pictures: a tile of the overview
-asks for a small one, the focused pane for full size, and a pane that is not on screen opens
-no socket at all. A new width is a new socket. The daemon runs one screencast of the session
+**Size and pace.** `width` (160 to 1920) is the width of the pictures: the page asks for the width
+the picture is shown at in device pixels, in steps (320, 480, 640, 960, 1280, 1600, 1920; a tile at
+most 640), never by the focus, and a pane that is not on screen opens no socket at all. A new width is a new socket. The daemon runs one screencast of the session
 at the widest width asked for, while any socket is open, and stops it when the last one
 closes. Chrome sends the next frame only after the daemon acknowledged the last
 (`Page.screencastFrameAck`), and the daemon does that when the frame is written to a socket,
@@ -567,9 +675,9 @@ token's: both are `tabs` ignored) makes the daemon also send text messages
 `{"tabs": [{"id": "t1", "title": "…", "url": "…", "selected": true}]}`, the session's tabs in
 the order they were opened, once after connecting and again whenever the list, a tab's title
 or address or the selected tab is not what the last message said (the daemon looks once a
-second, only for sockets that asked, so the focused pane asks and a tile does not). Titles
+second, only for sockets that asked, so a pane asks and a tile does not). Titles
 are cut at 300 bytes and addresses at 2048. The tab list does not travel in the state: it
-changes with every page load and nobody but the focused pane reads it. To select a tab the
+changes with every page load and nobody but the panes reads it. To select a tab the
 owner calls the tools route as it does for any call: `POST /api/v1/sessions/{id}/tools/browser_tabs`
 with `{"action": "select", "tab": "t2"}`; the next message of the socket shows it selected,
 and the picture follows the selected tab. No route of its own.
@@ -704,9 +812,14 @@ types the route reads and writes.
   a copy of it: the route's guard is made from it. Anyone else is `401` without a caller and
   `403` with one; a thing of a workspace the caller does not reach is `404`. `security: []`
   marks the routes that need no caller.
+- `x-local-only` marks a route that answers on the daemon's machine alone: on an address beyond
+  loopback (`serve --listen`) it is `403` `local_only` (see "An address beyond loopback"). It
+  follows from `x-callers`: the owner's routes and the page's sign-in.
 - Every tool is a path of its own, `POST /api/v1/sessions/{id}/tools/<name>`, with the tool's
   input schema from the registry, `x-tool`, `x-tool-set` (`core` or `full`) and `x-read-only`.
-  A key calls the tools of its set; the description lists them all.
+  A key calls the tools of its set; the description lists them all. An argument the schema does
+  not name (other than `wait`, which every tool takes) is refused before the call runs: `200` with
+  `isError` and the names the tool takes.
 - The sockets (`x-websocket`) and the stream (`text/event-stream`) are described by their
   address; what they send is in this file.
 - It is read with a caller, any one (a view key too), not without: it lists every route, and a
@@ -723,7 +836,8 @@ types the route reads and writes.
 - **Never changes:** a route's method and path; a member's name, type or meaning; what a
   missing optional member means; an error code's meaning and its status; a status a route
   answers when it succeeds; who may call a route, made narrower (a route may be opened to more
-  callers; closing one to a caller it let through is done only to close a hole, and says so).
+  callers; closing one to a caller it let through, or ending sooner what a route handed out, is
+  done only to close a hole, and says so).
   A member is never taken away while `v1` lives.
 - A change that is not an addition is a new route, or `/api/v2` beside `v1`.
 
@@ -1006,10 +1120,11 @@ interface Profile {
   createdAt: number
   lastUsedAt: number
   trashedAt: number            // 0 unless it is in the trash
-  settings: { device: string; motion: '' | 'page' | 'reduced' | 'off'; light: { images?: boolean; media?: boolean; fonts?: boolean; block?: string[] } }
+  settings: { device: string; motion: '' | 'page' | 'reduced' | 'off'; light: { images?: boolean; media?: boolean; fonts?: boolean; block?: string[] }; browser: string }
                                // device: the device a session on it starts at, a name of the catalogue or of the workspace's devices;
                                // motion: how its sessions' pages move, below a session's own (browser_open motion); "" is the workspace's for either;
-                               // light: the members it sets, over the workspace's light and below a session's own; a member it does not set is the workspace's
+                               // light: the members it sets, over the workspace's light and below a session's own; a member it does not set is the workspace's;
+                               // browser: the version of the Chrome for Testing build a full profile runs on ("Browsers"), "" for the installed Chrome
   heldBy: { session: string; client: string; agent: string; lastUsedAt: number } | null
                                // who holds it now; another client passes `session` to the sessions route to take it over
   sizeBytes: number            // what its folder takes on disk, walked at each read
@@ -1050,6 +1165,13 @@ interface Session {
   memory: number               // bytes its browser holds, 0 when it is not live or not read yet ("Memory")
   lastEvent: Event | null      // the newest line of its log, null before the first; the log is read by pages
   light: Light | null          // what its pages leave out (its own over its profile's over the workspace's, member by member); null for a session that is not light
+  browser: SessionBrowser | null  // the browser it runs on; null when it is not live
+}
+
+interface SessionBrowser {
+  name: 'Chrome' | 'Chromium' | 'Chrome for Testing'
+  version: string              // what the browser said at its start ("158.0.8127.108")
+  pinned: boolean              // it is the Chrome for Testing build its profile pins ("Browsers")
 }
 
 interface Light {
@@ -1612,7 +1734,8 @@ type Resync = { v: 1; type: 'resync' }                         // the next messa
 
 Hand-offs and quotas come with the state: `State.needsYou`, so the state socket pushes them
 and no route of their own is asked after each push. A hand-off is there while a session
-has one open (`browser_handoff`, #28); the quotas (#6) fill theirs; a page treats a state
+has one open (`browser_handoff`, #28); a hand-off that opens on a session whose `control` is `agent`
+sets it to `both`, so the owner can act in the page at once (`you` stays `you`); the quotas (#6) fill theirs; a page treats a state
 without `needsYou` as empty. The janitor (#7) fills a quota of
 `retention.diskQuota`: id `q_disk_<workspace id>`, as its last run found it (a run a minute;
 after a restart the first run finds it again). Failed sessions are not in it:
@@ -1678,8 +1801,64 @@ interface DaemonInfo {
     checkedAt: number          // when it was asked, unix milliseconds
   }
   warmBrowser: boolean         // a shared browser is kept ready, so a session without a profile opens as a new context in it; true by default
+  page: {                      // what the owner's page remembers; kept here because the page's origin is new at every start ("The page's settings")
+    theme?: 'dark' | 'light'   // absent: dark
+    workspace?: string         // the workspace chosen in the rail, or "all" for All workspaces
+    layouts?: { [workspaceId: string]: { kind: '1'|'2'|'3'|'4'|'6'|'9', panes: (string | null)[], focus: number, auto?: boolean } }  // All workspaces' under "all"
+  }
 }
 ```
+
+## Browsers
+
+A session runs on the installed Chrome (what `DaemonInfo.browser` names), unless its profile is full and pins a
+Chrome for Testing build: a copy of Chrome that `POST /api/v1/browsers` (or `durablebrowsers browsers install`)
+downloads from Google's Chrome for Testing into `<data>/browsers/<version>/` and that never updates itself. A light
+profile and a session without a profile run in the shared browser, on the installed Chrome, and pin nothing. A
+profile's pin is its setting `browser` (`PATCH /api/v1/profiles/{id}`); a live session on it gets a browser of
+the new one at its next call, as a recycle (its record says `recycled: the profile runs on Chrome for Testing
+157.0.8103.78 now`, or `… on the installed Chrome now`). A session's `browser` says what it runs on now. A pin
+whose build was deleted by hand leaves its session at rest with a reason that names the command that installs it.
+
+When the installed Chrome updates, a session keeps the browser it has until its next call after the daemon sees
+the newer version; that call replaces the browser (`recycled: a newer browser is installed (…)`). On Windows an
+update that waits to be swapped in (Chrome left `new_chrome.exe` because a Chrome of the install runs) is not a
+newer version yet: a browser started then runs the old one, and nothing is replaced until the swap. A pinned
+profile is never touched by it.
+
+```ts
+interface Browsers {
+  installed: {                 // the Chrome the daemon finds (chrome.Find), null when none
+    name: 'Chrome' | 'Chromium'
+    path: string
+    version: string            // read from the install folder, "" when it names none
+  } | null
+  builds: BrowserBuild[]       // the Chrome for Testing builds of the data folder, the newest first
+  platform: string             // Chrome for Testing's name for this system ("win64", "linux64"), "" when it has no build for it
+}
+
+interface BrowserBuild {
+  version: string              // "157.0.8103.78"
+  path: string                 // its chrome.exe
+  sizeBytes: number            // what its folder takes on disk
+  profiles: { id: string; name: string; workspaceId: string; trashed: boolean }[]  // those that pin it, in the trash too
+  live: string[]               // the sessions whose browser runs on it now
+}
+```
+
+## The page's settings
+
+The page's origin is new at every start of the daemon, and a browser keeps `localStorage` per origin, so the
+page keeps its theme, its chosen workspace and each workspace's panes on the daemon: the `page` member of
+`GET /api/v1/daemon`, which the page reads when it signs in, and `PATCH /api/v1/daemon` with
+`{"page": {…}}`, which it writes when the owner changes one. Both are owner only (a key or an app key gets
+`403`), so only the owner's page or token can write it. `page` is a merge patch: `theme` (`dark` or `light`),
+`workspace` (an id, or `all` for All workspaces), `layouts` (an object of layouts by workspace id, `all` for All
+workspaces' panes; a layout is `{kind, panes, focus, auto}` with
+`kind` one of `1 2 3 4 6 9`, at most 9 panes, each a session's id or `null`, and `auto` (optional, `false` is
+left out) when the page sizes the grid to its sessions, `kind` then being its size now; a workspace's `null` forgets its
+layout); `null` puts a member back, and `{"page": null}` empties all of it. Anything else is `400`
+`bad_field` (`page.theme`, `page.layouts.<id>`, …) and changes nothing. At most 200 layouts and 64 KiB.
 
 ## The check for a newer release
 
@@ -1805,10 +1984,19 @@ state.
   is shown once; the daemon keeps a hash.
 - **Ends** at its time (`1h` unless `for` says from `1m` to `24h`), when it is revoked
   (`DELETE …/views/{view}`), when its session closes, when the key that made it is
-  revoked, and when the owner's login that made it ends; whichever comes first. One made
-  with the owner's token ends only by the others. A socket open with it closes with 4401
-  then, and with 4404 when its session closed. Refused, the socket answers `401` before
-  the upgrade.
+  revoked, when the owner's login that made it ends, and at the daemon's next start;
+  whichever comes first. A socket open with it closes with 4401 then, and with 4404 when
+  its session closed. Refused, the socket answers `401` before the upgrade, and the embed
+  page with a line that says the link ended.
+- **Every start of the daemon ends every view link (#141)**, whoever made it: a board makes
+  a new one after a restart (its key still works) and frames that link's `embed`. Right after
+  a restart a stranger may hold the port: a board proves the daemon with `health`'s
+  `keyProofs` (a challenge and its key's id) before it sends its key. The token is in the
+  embed page's address, and while the daemon is away whatever answers on its port is sent it:
+  by a reload of the frame, and by the embed page trying its socket again. What it heard then
+  shows nothing at the daemon that comes back. Before #141 a link outlived a restart; ending it
+  sooner closes that hole ("Changing v1"). Not closed: a forward of the port (SSH) that drops is
+  no start, so a token sent to whatever took the port then still shows when it comes back.
 - **The live socket**: `GET /api/v1/sessions/{id}/live?width=…&view=dbv_…`, as any live
   socket: the current picture, then a picture when the page changed. A message sent on it
   closes it (1008): it takes no input.
@@ -1819,7 +2007,10 @@ state.
 - **Taken off the list**: when the owner takes an origin off `embedOrigins`, every socket
   that origin opened with a view token closes with 4401.
 - **The embed page**: `GET /embed/{id}?t=dbv_…` is a page with nothing but the picture, made
-  to sit in an `<iframe>` of another app's page. It opens the live socket above with its
+  to sit in an `<iframe>` of another app's page. It is on the page's origin of this start of the
+  daemon alone (the view link's `embed`; `421` on `127.0.0.1`): an origin nothing else has served,
+  where no program that once held the port can have left code to read the token. The link ends
+  with that start, as its address does: after a restart a board makes a new link. It opens the live socket above with its
   token, waits while the session sleeps, and says when the link ended. It is served with
   `Referrer-Policy: no-referrer` (so its address, with the token, goes nowhere it loads),
   `Cache-Control: no-store` and a Content-Security-Policy of its own:
@@ -1837,7 +2028,7 @@ interface View {
   keyId: string                // the key that made it, "" for the owner
   loginId: string              // the owner's login that made it, "" for a key or the owner's token
   createdAt: number
-  endsAt: number
+  endsAt: number               // the latest end: a revoke, its session's close, its maker's end or the daemon's next start comes first
 }
 ```
 

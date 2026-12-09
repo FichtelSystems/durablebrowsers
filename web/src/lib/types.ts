@@ -89,12 +89,35 @@ export interface Session {
   lastAction: string;
   memory?: number;
   /*
-   Who may work in the page: both (the default; a daemon that does not say it means both), the owner
-   only, or only the agents (the pane is view-only).
+   Who may work in the page: only the agents (the default; a daemon that does not say it means agent:
+   the pane is view-only), both, or the owner only.
    */
   control?: Control;
   lastEvent?: Event | null;
   light?: Light | null;
+  /* The browser it runs on; null when it is not live, absent from a daemon that does not say. */
+  browser?: SessionBrowser | null;
+}
+
+export interface SessionBrowser {
+  name: 'Chrome' | 'Chromium' | 'Chrome for Testing';
+  version: string;
+  pinned: boolean;
+}
+
+/* What the daemon has: the installed Chrome and the Chrome for Testing builds in its data folder. */
+export interface Browsers {
+  installed: { name: 'Chrome' | 'Chromium'; path: string; version: string } | null;
+  builds: BrowserBuild[]; // newest first
+  platform: string; // 'win64', 'linux64', …; '' when Chrome for Testing has no build for the system
+}
+
+export interface BrowserBuild {
+  version: string;
+  path: string;
+  sizeBytes: number;
+  profiles: { id: string; name: string; workspaceId: string; trashed: boolean }[]; // those that pin it
+  live: string[]; // ids of the sessions a browser of it runs for
 }
 
 export interface Light {
@@ -175,6 +198,7 @@ export interface Profile {
   heldBy: { session: string; client: string; agent: string; lastUsedAt: number } | null;
   sizeBytes: number;
   sites: string[]; // the sites that hold cookies: names only
+  settings?: { browser?: string }; // browser: the Chrome for Testing build it is pinned to, '' for the installed Chrome
 }
 
 /* A cookie of a profile that a browser runs on; `value` only when the owner asked for it. */
@@ -296,6 +320,21 @@ export interface DaemonInfo {
   updateCheck?: boolean;
   latest?: { version: string; url: string; checkedAt: number };
   warmBrowser?: boolean;
+  page?: PageSettings;
+}
+
+/* What the page remembers, kept by the daemon: the page's origin is new at every start. */
+export interface PageSettings {
+  theme?: 'dark' | 'light';
+  workspace?: string;
+  layouts?: Record<string, unknown>;
+}
+
+/* A merge patch of it: null puts a member back. */
+export interface PagePatch {
+  theme?: 'dark' | 'light' | null;
+  workspace?: string | null;
+  layouts?: Record<string, unknown>;
 }
 
 

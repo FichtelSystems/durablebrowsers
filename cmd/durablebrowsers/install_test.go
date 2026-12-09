@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +73,55 @@ func TestDaemonArgsRepeatOnlyWhatWasGiven(t *testing.T) {
 	a := parse("--port", "4331")
 	if len(a) != 2 || a[0] != "--port" || a[1] != "4331" {
 		t.Fatalf("%v", a)
+	}
+}
+
+// On Linux the unit runs serve: install repeats serve's address beyond loopback and its certificate, the files
+// as absolute paths, and refuses at once what serve would refuse at every start.
+func TestDaemonArgsCarryTheListener(t *testing.T) {
+	parse := func(args ...string) (*flag.FlagSet, common) {
+		fs := flag.NewFlagSet("x", flag.ContinueOnError)
+		var c common
+		c.add(fs)
+		fs.String("listen", "", "")
+		fs.String("tls-cert", "", "")
+		fs.String("tls-key", "", "")
+		if err := fs.Parse(args); err != nil {
+			t.Fatal(err)
+		}
+		return fs, c
+	}
+	fs, c := parse("--listen", "100.64.0.5:4331", "--tls-cert", "c.pem", "--tls-key", "k.pem")
+	if err := checkRemoteFlags(fs); err != nil {
+		t.Fatal(err)
+	}
+	a := daemonArgs(fs, c)
+	cert, _ := filepath.Abs("c.pem")
+	key, _ := filepath.Abs("k.pem")
+	if want := []string{"--listen", "100.64.0.5:4331", "--tls-cert", cert, "--tls-key", key}; !slices.Equal(a, want) {
+		t.Errorf("%v, want %v", a, want)
+	}
+	for _, bad := range [][]string{{"--listen", "100.64.0.5:4331", "--tls-cert=", "--tls-key="}, {"--listen="}, {"--listen", "100.64.0.5:4331", "--tls-cert", "c.pem", "--tls-key="},
+		{"--listen", "0.0.0.0:4331"}, {"--listen", "127.0.0.1:4331"}, {"--tls-cert", "c.pem", "--tls-key", "k.pem"},
+		{"--listen", "100.64.0.5:4331", "--tls-cert", "c.pem"}} {
+		if fs, _ := parse(bad...); checkRemoteFlags(fs) == nil {
+			t.Errorf("%v was taken", bad)
+		}
+	}
+}
+
+func TestDaemonArgsNeverWriteAnEmptyValue(t *testing.T) {
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	var c common
+	c.add(fs)
+	fs.String("listen", "", "")
+	fs.String("tls-cert", "", "")
+	fs.String("tls-key", "", "")
+	if err := fs.Parse([]string{"--listen=", "--tls-cert=", "--tls-key="}); err != nil {
+		t.Fatal(err)
+	}
+	if a := daemonArgs(fs, c); len(a) != 0 {
+		t.Errorf("%v", a)
 	}
 }
 

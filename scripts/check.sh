@@ -38,6 +38,12 @@ web)
   npm run check
   npm test
   npm run build
+  npm run build:mock
+  cd ..
+  # The page in a headless Chrome (internal/web/webtest): the mock build on every route, the walk of the
+  # built page on a daemon with the fake browser, and the page's budgets. About a minute, one Chrome at a time.
+  DURABLEBROWSERS_REAL_CHROME=1 go test -count=1 -p 1 \
+    -run '^TestPage(ChecksCatch|Mock|Walk|ThirtyStillTiles|FirstStateOfALargeBoard)$' ./internal/web/webtest ./internal/api
   ;;
 real)
   # TestRealThirtyUnderFive loads the machine with five browsers for about 90 s:

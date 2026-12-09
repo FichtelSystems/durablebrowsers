@@ -18,7 +18,21 @@
     sessions,
     limits,
     now,
-  }: { client: Client; workspace: Workspace; sessions: Session[]; limits: { live: number; maxLive: number; memory?: number; memoryBudget?: number }; now: number } = $props();
+    every = null,
+    wsName = () => '',
+  }: {
+    client: Client;
+    workspace: Workspace;
+    sessions: Session[];
+    limits: { live: number; maxLive: number; memory?: number; memoryBudget?: number };
+    now: number;
+    // On All workspaces: every workspace, to choose where a session opens; workspace is the last one chosen.
+    every?: Workspace[] | null;
+    wsName?: (s: Session) => string;
+  } = $props();
+
+  let into = $state('');
+  const target = $derived(every?.some((w) => w.id === into) ? into : workspace.id);
 
   const pressure = $derived(limits.memory && limits.memoryBudget ? limits.memory / limits.memoryBudget : 0);
   const states = $derived(
@@ -38,7 +52,7 @@
     busy = true;
     error = '';
     try {
-      const s = await client.openSession(workspace.id, { profile: profile.trim() || undefined, url: url.trim() || undefined });
+      const s = await client.openSession(target, { profile: profile.trim() || undefined, url: url.trim() || undefined });
       profile = '';
       url = '';
       location.hash = routeHash({ view: 'session', id: s.id });
@@ -51,7 +65,7 @@
 </script>
 
 <Page>
-  <PageHead title="Overview" sub="{workspace.name} · {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'} · {limits.live} of {limits.maxLive} browsers of the daemon in use{limits.memory ? ` · ${sizeText(limits.memory)}${limits.memoryBudget ? ` of ${sizeText(limits.memoryBudget)}` : ''}` : ''}">
+  <PageHead title="Overview" sub="{every ? 'All workspaces' : workspace.name} · {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'} · {limits.live} of {limits.maxLive} browsers of the daemon in use{limits.memory ? ` · ${sizeText(limits.memory)}${limits.memoryBudget ? ` of ${sizeText(limits.memoryBudget)}` : ''}` : ''}">
     {#if states.length}
       <div class="states">
         {#each states as x (x.state)}
@@ -61,6 +75,11 @@
     {/if}
     {#snippet actions()}
       <form class="open" onsubmit={open}>
+        {#if every}
+          <select class="field" aria-label="Workspace to open it in" title="The workspace the session opens in" value={target} onchange={(e) => (into = e.currentTarget.value)}>
+            {#each every as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+          </select>
+        {/if}
         <label class="in">
           <Icon name="profile" size={13} />
           <input placeholder="Profile (keeps logins)" bind:value={profile} aria-label="Profile" />
@@ -82,7 +101,7 @@
     </Note>
   {/if}
   {#if sessions.length === 0}
-    <Empty icon="browser" title="No session in this workspace">
+    <Empty icon="browser" title={every ? 'No session in any workspace' : 'No session in this workspace'}>
       An agent with one of its keys opens one with its first <span class="mono">browser_navigate</span>. Or open one yourself above.
       {#snippet actions()}
         <a class="btn" href={routeHash({ view: 'connect' })}><Icon name="plug" size={14} />Connect a client</a>
@@ -91,7 +110,7 @@
   {:else}
     <List grid>
       {#each sessions as session (session.id)}
-        <Tile {client} {session} {now} />
+        <Tile {client} {session} {now} wsName={wsName(session)} />
       {/each}
     </List>
   {/if}

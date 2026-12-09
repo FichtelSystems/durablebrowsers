@@ -88,7 +88,7 @@ func TestBenchHoldsMeasurementsAgainstTheBudgets(t *testing.T) {
 		Opens: ds(200, 250, 280), ColdOpens: ds(900, 1200, 4000),
 		Wakes: ds(900, 1000, 1100), WakesRestored: 3,
 		Share:     ds(2, 3, 4),
-		Snapshots: ds(90, 100, 110), SnapshotTokens: 5900, Elements: 3000,
+		Snapshots: ds(90, 100, 110), SnapshotShares: ds(20, 30, 40), SnapshotTokens: 5900, Elements: 3000,
 		IdlePrivate: 40 * mb, IdleCPU: 0.001, IdleSeen: true,
 		CoreChars: 4 * 1900,
 	}
@@ -107,7 +107,7 @@ func TestBenchHoldsMeasurementsAgainstTheBudgets(t *testing.T) {
 		2:  func(m *benchMeasured) { m.Opens = ds(100, 300, 900) },
 		4:  func(m *benchMeasured) { m.Wakes = ds(900, 1500, 2000) },
 		5:  func(m *benchMeasured) { m.Share = ds(2, 10, 40) },
-		6:  func(m *benchMeasured) { m.Snapshots = ds(150, 160, 170) },
+		6:  func(m *benchMeasured) { m.SnapshotShares = ds(50, 60, 70) },
 		7:  func(m *benchMeasured) { m.IdlePrivate = 60 * mb },
 		10: func(m *benchMeasured) { m.CoreChars = 4 * 2000 },
 	}

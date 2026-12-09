@@ -60,13 +60,11 @@ func openWith(args []string, o opener, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var t struct {
-		Ticket string `json:"ticket"`
-	}
+	var t loginTicket
 	if err := ownerCall(c, http.MethodPost, "/api/v1/owner/ticket", nil, &t); err != nil {
 		return err
 	}
-	address, err := pageAddress(base, t.Ticket)
+	address, _, err := pageAddress(base, t)
 	if err != nil {
 		return err
 	}
@@ -221,14 +219,36 @@ func desktopExec(line, address string) []string {
 	return args
 }
 
-// pageAddress is the address that signs the page in: the daemon's page under a query the browser has
-// never seen, so that the page itself is fetched from the daemon and not taken from the browser's
-// cache (where a stranger on the daemon's port may have left an answer for the bare address), and the
-// ticket in the fragment, which is sent to no server.
-func pageAddress(base, ticket string) (string, error) {
+// loginTicket is the daemon's answer to owner/ticket: the ticket, the page's origin of this start of the daemon,
+// where the ticket works, and the daemon's key, which the page holds the daemon's answers to (#108). A daemon
+// from before names neither.
+type loginTicket struct {
+	Ticket    string `json:"ticket"`
+	Origin    string `json:"origin"`
+	DaemonKey string `json:"daemonKey"`
+}
+
+// pageAddress is the address that signs the page in, and its origin: the daemon's page at the page's origin of
+// this start (an origin nothing but this daemon has served, #108), under a query the browser has never seen, so
+// that the page itself is fetched from the daemon and not taken from the browser's cache, and the ticket with the
+// daemon's key in the fragment, which is sent to no server.
+func pageAddress(base string, t loginTicket) (address, origin string, err error) {
+	if origin, err = pageOrigin(base, t.Origin); err != nil {
+		return "", "", err
+	}
+	if t.Ticket == "" || strings.Trim(t.Ticket, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
+		return "", "", errors.New("the daemon made no ticket a page can take")
+	}
+	fragment := "#ticket=" + t.Ticket
+	if t.DaemonKey != "" {
+		if len(t.DaemonKey) > 512 || strings.Trim(t.DaemonKey, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_") != "" {
+			return "", "", errors.New("the daemon's key is not base64url: nothing was opened")
+		}
+		fragment += "&key=" + t.DaemonKey
+	}
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return base + "/?v=" + hex.EncodeToString(raw) + "#ticket=" + url.QueryEscape(ticket), nil
+	return origin + "/?v=" + hex.EncodeToString(raw) + fragment, origin, nil
 }
