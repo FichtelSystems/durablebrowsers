@@ -98,8 +98,9 @@ tools answered.
 durablebrowsers window
 ```
 
-opens the page in a window of its own, signed in, and starts the daemon when none runs. Size and
-place are remembered. A second `window` on the same data folder brings the first forward. Where
+opens the page in a window of its own, signed in, and starts the daemon when none runs. It first opens
+centred on the screen under the mouse, at most of its size; after that size and place are remembered,
+unless that place is off every screen or too small for its screen's scale. A second `window` on the same data folder brings the first forward. Where
 WebView2 is missing it says "WebView2 is not installed: the page opens in the program that opens
 http addresses instead." and opens your default browser. `durablebrowsers open` always does that
 (`open --print` prints the address, whose one-time ticket works once, within a minute). The page has
@@ -108,74 +109,93 @@ a tab of an earlier start says "The daemon started again, and this page belongs 
 start": run `durablebrowsers open` again then. The window signs itself in at the new address.
 `http://127.0.0.1:4330` is where clients and commands call the daemon; the page is not there.
 
-The page has a rail on the left. At its top, under "Search or run…" (Ctrl K, the palette: every
-command and every tool), the workspace shown: its name, how many sessions it has and a red count of
-failed ones; click it to choose another workspace, **All workspaces**, or make a new one. Under it:
+The page has a bar on top: **Live** (every running session of every workspace as a tile, the
+default), **Needs you** (hand-offs, approvals, failed sessions and limits in every workspace; its amber
+count shows on every view), "Search or run…" (Ctrl K, the palette: every command and every tool), the
+browsers running against the most allowed (amber from 90 %, or the memory when that is fuller; point at
+it for both), a dot that is green while the daemon answers, the switch between the dark and the light
+theme, and the menu (the three lines at the right) with two groups:
 
-- **Workspaces**: every workspace, to make, rename (Rename) or delete (the bin; it asks first, closes
-  its sessions, revokes its keys and puts its profiles in the trash; the last one is kept). Its tabs
-  **Keys** (the keys of the workspace shown, and the app keys) and **Connect** (see
-  [Connect Claude Code](Connect.md)).
-- Then the workspace shown, under its name:
-  - **Panes**: its sessions, with the tabs Panes (the live panes, the default), Overview (every session
-    as a tile; O switches), Activity, Projects, Replays, Profiles and Needs you. Needs you covers every
-    workspace; its amber count, when something waits, is on its tab and on Panes in the rail.
-  - **Workflows & Sites**: the tabs Workflows and Sites.
-  - **Settings**: the workspace's settings and the daemon's.
+- **Setup**, what you set up once: **Connect** (see [Connect Claude Code](Connect.md)), **Keys** (the
+  keys of a workspace, and the app keys), **Profiles**, **Workspaces** (make, rename (Rename) or delete
+  (the bin; it asks first, closes its sessions, revokes its keys and puts its profiles in the trash; the
+  last one is kept)), **Browsers** (see [Browsers](Browsers.md)) and **Settings** (a workspace's settings
+  and the daemon's).
+- **Library**, what your agents build up: **Workflows**, **Sites**, **Replays**, **Projects** and
+  **Activity**.
 
-**All workspaces**, the switcher's choice under the workspaces, shows the sessions of every workspace
-together: the strip, Panes and Overview hold them all, each with a small chip that names its workspace.
-Its panes have a layout of their own, kept apart from each workspace's. A new session (the strip's +,
-a pane's New session, or N) asks which workspace it opens in, the last one you chose first; Overview's
-"Open a session" has the same choice beside it. The views that belong to one workspace (Activity,
-Projects, Replays, Profiles, Workflows, Sites, Settings, Keys, Connect) show the last workspace you chose,
-with a line on top that says so and lets you pick another without leaving All workspaces.
+Each opens as a page with the other views of its group as tabs. The views that belong to one workspace
+(all but Workspaces and Browsers) show the workspace picked at the right of the tabs when there is more
+than one.
 
-A rail entry opens the tab you had open there last; clicked again it opens the first. At the rail's
-foot are the browsers running and their memory against the budget, the daemon's version and the
-switch between the dark and the light theme. The theme, the workspace you chose (All workspaces too) and
-the layout of each workspace's panes and of All workspaces' are kept by the daemon in its data folder, not in the browser (whose storage is lost
-at every start, as the page's address is new each time): after `stop` and `serve`, or an update, and
-`durablebrowsers open`, the page shows them again. Addresses of the page from before (`#/overview`,
-`#/keys`, `#/sites/…`) open the same view in its new place.
+Under the bar on Live is a row of your projects with something running: **All** first, then one chip per
+project with a two-letter mark (its shape and fill are the project's own and stay the same), its name
+and how many of its browsers run. A project is the folder the agent works in; a client that names none
+is shown by its label in its workspace, your own sessions as **You**. Two projects of one name show
+their workspace, or their parent folder, beside it; an amber dot says one of them waits for you. Click
+a chip, or the project on a tile, and the grid shows only that project; its head names the project, its
+folder (point at it for the remote), its workspace, what runs, and links to its **Activity** and its
+**Details** (Projects in Library). The address keeps it (`#/live/…`), so a link or a reload shows it
+again. When its last browser goes to sleep it stays chosen: "No browsers running in …", with its asleep
+sessions below and **Show all**. The chips keep their order while the page is open. **New session**
+(or N) opens in the chosen project's workspace, or in the only one; otherwise it asks which workspace.
+
+The theme and the workspace you picked are kept by the daemon in its data folder, not in the browser
+(whose storage is lost at every start, as the page's address is new each time): after `stop` and
+`serve`, or an update, and `durablebrowsers open`, the page shows them again. Addresses of the page from
+before (`#/overview`, `#/keys`, `#/sites/…`, `#/settings`) open the same view in its new place;
+`#/overview` opens Live.
 Then give your client a task: its first `browser_navigate` opens a browser, and
 `browser_open {"profile": "gitlab"}` opens one that keeps its logins.
 
 ## 6. Working in a session
 
-The layout choice at the right of the session strip splits Panes into 1, 2, 3, 4, 6 or 9 panes, or
-**Auto** (the first choice, and where a workspace starts): a pane per session, the grid growing and
-shrinking through 1, 2, 3, 4, 6 and 9 as sessions start and end. A session that starts goes into the
-first free pane on its own (on Auto into a new one, up to nine); in a fixed layout without a free pane
-nothing moves, and the strip shows it. Emptying a pane on Auto closes the gap.
+**Live** shows every session that runs or is starting, those that ran before the page opened too, as
+a tile, in the order they were opened. It arranges itself by their count: one fills the view, two sit
+side by side (one above the other in a tall, narrow window), three are one large and two small, four a
+two by two, five and six two rows; more flow in up to four columns and scroll. A session that starts
+comes in with a short movement (none with reduced motion set in your system); one that ends leaves. No
+layout is chosen or kept.
 
-A pane's picture fills the pane at the page's own shape, whether the pane is focused or not: focusing
-a pane only marks its border and number. The picture is as sharp as the pane is large on your screen;
-after you resize the window it sharpens or eases a moment later. Every live pane shows the session's
-tabs.
+A tile's head names the session's project (a click opens it in Projects), its page and the client that
+holds it, with its state; under the picture is its last call and how long ago. A tile whose session
+waits for you (an approval, a hand-off) is outlined in amber and says what it waits for; one whose last
+call failed says so in red. Sessions that sleep are folded under the grid as "N asleep": open it to
+see them, and **Wake** starts one again on its page with its logins.
 
-When a session takes a screenshot, its pane and its tile in Overview flash briefly in the agent's
+Click a tile (or press its digit, 1 to 9) to enlarge the session: its address bar, its Chrome tabs, who
+works in it, Pause, Log, Replay and Close, with the other running sessions in a strip below. Escape or
+**Live** at its top left goes back to the grid where you left it. The enlarged session has an address of
+its own (`#/s/<id>`), so a link to it opens it. **New session** (or N) opens one for your own hands,
+enlarged.
+
+A picture fills its place at the page's own shape. It is as sharp as it is large on your screen; after
+you resize the window it sharpens or eases a moment later. A picture out of view costs nothing: its
+stream stops until it is scrolled back.
+
+When a session takes a screenshot, its tile and its enlarged view flash briefly in the agent's
 colour, with a label counting the pictures of that flash (a screenshot of several devices counts each,
 and screenshots in quick succession add up). With reduced motion set in your system the flash is a
 still outline.
 
-A session's pane takes your mouse (click, double and right click, hover, drag, the wheel), your keys,
-pastes and what an input method composes, and sends them to the page. Under the pane's address the
-choice of who works in the page has three settings:
+An enlarged session takes your mouse (click, double and right click, hover, drag, the wheel), your keys,
+pastes and what an input method composes, and sends them to the page (Escape there leaves the page's
+keys; a second Escape goes back to the grid). Under its address the choice of who works in the page has
+three settings:
 
-- **Agent** (the default): only the agents work, and the pane takes no input; you watch.
+- **Agent** (the default): only the agents work, and the page takes no input; you watch.
 - **Both**: you and the agents work, one act at a time in the order they come.
 - **You**: only you work. An agent's call waits for you to give control back, at most
   as long as it said it would wait, then answers that the owner has control.
 
-In a narrow pane only their icons show; the pointer on one says what it does.
+In a narrow window only their icons show; the pointer on one says what it does.
 
-In every pane you see where an agent is about to act: its cursor, labelled with its client,
+In an enlarged session you see where an agent is about to act: its cursor, labelled with its client,
 glides to the element, which is outlined with its ref and the tool for a moment. Each client has a
 cursor of its own. **Show refs** outlines every ref of the agent's last snapshot (up to 300) and
 updates after each snapshot. Both are drawn by the app over the picture; nothing is added to the page.
 
-When an agent hands the page to you (`browser_handoff`, it waits in Needs you), a pane on Agent
+When an agent hands the page to you (`browser_handoff`, it waits in Needs you), a session on Agent
 switches to Both, so you can type at once.
 
 Control goes back to Agent when the session closes or the daemon restarts. "Pause" puts the session

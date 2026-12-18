@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `durablebrowsers doctor`. It checks four things in order and prints one line each: `ok`,
+Start with `durablebrowsers doctor`. It checks five things in order and prints one line each: `ok`,
 `info` (a state, not a fault) or `FAIL`, and for what is wrong an arrow line (`->`) with what to do. It
 changes nothing and starts no browser. It exits with an error only when a line says `FAIL`:
 `doctor found a problem: see the lines marked FAIL`. Like every command it takes `--data DIR` and
@@ -48,6 +48,19 @@ answers does it look at `--port`:
 - `FAIL mcp  ... answered 404 Not Found` (or 502, 503) -> a proxy or another program is in the way:
   use the daemon's own address.
 - `FAIL mcp ... answered <status> without a key` -> restart the daemon; a daemon never does that.
+
+### claude
+
+Asked of the daemon that answers (nothing when none does), one line for each place Claude Code has a
+line of durablebrowsers (Windows, each running WSL distro, or this machine):
+
+- `ok claude  Windows: the line of durablebrowsers and its skill`.
+- `info claude  WSL · Ubuntu: Claude Code there has the line but not the durablebrowsers skill: ...` ->
+  `durablebrowsers connect claude --wsl Ubuntu` installs it with the line (a new key: give `--tools`
+  and `--workspace` as the old one had). Without the skill, agents are not told how the tools work or
+  what the full tool set adds. See [Connect](Connect.md).
+- `info claude  no Claude Code here has a line of durablebrowsers` -> `durablebrowsers connect claude`
+  sets one up, with the skill. A client other than Claude Code is not looked at.
 
 ## Messages of the commands
 

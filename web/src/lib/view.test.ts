@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session, State } from './types';
-import { ago, entryOf, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, openSessions, ALL, shortUrl, tabOf } from './view';
+import { ago, ofOneWorkspace, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, openSessions, ALL, shortUrl, tabOf } from './view';
 
 const session = (id: string, workspaceId: string, state: Session['state']): Session => ({
   id, workspaceId, state, name: '', profile: '', forkOf: '', kind: 'tab', reason: '', client: '', keyId: '', project: null, agent: '', url: '', title: '', createdAt: 1, lastUsedAt: 1, lastAction: '',
@@ -21,35 +21,40 @@ const state: State = {
 
 describe('routes', () => {
   it('reads the fragment', () => {
-    expect(parseRoute('')).toEqual({ view: 'sessions' });
-    expect(parseRoute('#/')).toEqual({ view: 'sessions' });
+    expect(parseRoute('')).toEqual({ view: 'live' });
+    expect(parseRoute('#/')).toEqual({ view: 'live' });
     expect(parseRoute('#/keys')).toEqual({ view: 'keys' });
     expect(parseRoute('#/connect')).toEqual({ view: 'connect' });
     expect(routeHash({ view: 'connect' })).toBe('#/connect');
     expect(parseRoute('#/profiles')).toEqual({ view: 'profiles' });
-    expect(parseRoute('#/overview')).toEqual({ view: 'overview' });
+    expect(parseRoute('#/overview')).toEqual({ view: 'live' });
     expect(parseRoute('#/needs')).toEqual({ view: 'needs' });
     expect(parseRoute('#/settings')).toEqual({ view: 'settings' });
     expect(parseRoute('#/s/s_k3f9a2')).toEqual({ view: 'session', id: 's_k3f9a2' });
     expect(parseRoute('#/workflows')).toEqual({ view: 'workflows', id: '' });
     expect(parseRoute('#/workflows/w_signin01')).toEqual({ view: 'workflows', id: 'w_signin01' });
-    expect(parseRoute('#/workflows/../x')).toEqual({ view: 'sessions' });
+    expect(parseRoute('#/workflows/../x')).toEqual({ view: 'live' });
     expect(parseRoute('#/replays')).toEqual({ view: 'replays', id: '' });
     expect(parseRoute('#/replays/s_b7m2q4')).toEqual({ view: 'replays', id: 's_b7m2q4' });
     expect(parseRoute('#/replays/r_ab3k9d2m')).toEqual({ view: 'replays', id: 'r_ab3k9d2m' });
-    expect(parseRoute('#/replays/../x')).toEqual({ view: 'sessions' });
+    expect(parseRoute('#/replays/../x')).toEqual({ view: 'live' });
     expect(parseRoute('#/sites')).toEqual({ view: 'sites', id: '' });
     expect(parseRoute('#/sites/git.example')).toEqual({ view: 'sites', id: 'git.example' });
     expect(parseRoute('#/sites/[::1]:8080')).toEqual({ view: 'sites', id: '[::1]:8080' });
-    expect(parseRoute('#/sites/..')).toEqual({ view: 'sessions' });
-    expect(parseRoute('#/sites/Git.Example')).toEqual({ view: 'sessions' });
+    expect(parseRoute('#/sites/..')).toEqual({ view: 'live' });
+    expect(parseRoute('#/sites/Git.Example')).toEqual({ view: 'live' });
     expect(parseRoute('#/projects/pj_a7k2m9')).toEqual({ view: 'projects', id: 'pj_a7k2m9' });
-    expect(parseRoute('#ticket=abc')).toEqual({ view: 'sessions' });
-    expect(parseRoute('#/s/../x')).toEqual({ view: 'sessions' });
+    expect(parseRoute('#ticket=abc')).toEqual({ view: 'live' });
+    expect(parseRoute('#/s/../x')).toEqual({ view: 'live' });
+    expect(parseRoute('#/browsers')).toEqual({ view: 'browsers' });
+    expect(parseRoute('#/live')).toEqual({ view: 'live' });
+    expect(parseRoute('#/live/pj_a7k2m9')).toEqual({ view: 'live', project: 'pj_a7k2m9' });
+    expect(parseRoute('#/live/ws_dev:softpipe%2Fw-112')).toEqual({ view: 'live', project: 'ws_dev:softpipe%2Fw-112' });
+    expect(parseRoute('#/live/a/b')).toEqual({ view: 'live' });
   });
 
   it('writes what it reads', () => {
-    for (const r of [{ view: 'sessions' }, { view: 'overview' }, { view: 'workspaces' }, { view: 'keys' }, { view: 'connect' }, { view: 'profiles' }, { view: 'needs' }, { view: 'settings' }, { view: 'session', id: 's_k3f9a2' }, { view: 'workflows', id: '' }, { view: 'workflows', id: 'w_signin01' }, { view: 'replays', id: '' }, { view: 'replays', id: 's_b7m2q4' }, { view: 'sites', id: '' }, { view: 'sites', id: '127.0.0.1:8080' }, { view: 'projects', id: '' }, { view: 'projects', id: 'pj_a7k2m9' }] as const) {
+    for (const r of [{ view: 'live' }, { view: 'live', project: 'ws_a:~you' }, { view: 'browsers' }, { view: 'workspaces' }, { view: 'keys' }, { view: 'connect' }, { view: 'profiles' }, { view: 'needs' }, { view: 'settings' }, { view: 'session', id: 's_k3f9a2' }, { view: 'workflows', id: '' }, { view: 'workflows', id: 'w_signin01' }, { view: 'replays', id: '' }, { view: 'replays', id: 's_b7m2q4' }, { view: 'sites', id: '' }, { view: 'sites', id: '127.0.0.1:8080' }, { view: 'projects', id: '' }, { view: 'projects', id: 'pj_a7k2m9' }] as const) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }
   });
@@ -61,23 +66,33 @@ describe('places', () => {
       const r = parseRoute(hash);
       return `${placeOf(r)}/${tabOf(r)}`;
     };
-    expect(at('')).toBe('panes/sessions');
-    expect(at('#/s/s_k3f9a2')).toBe('panes/sessions');
-    expect(at('#/overview')).toBe('panes/overview');
-    expect(at('#/activity')).toBe('panes/activity');
-    expect(at('#/activity/s/s_k3f9a2')).toBe('panes/activity');
-    expect(at('#/activity/p/pj_a7k2m9')).toBe('panes/activity');
-    expect(at('#/projects')).toBe('panes/projects');
-    expect(at('#/projects/pj_a7k2m9')).toBe('panes/projects');
-    expect(at('#/replays/r_ab3k9d2m')).toBe('panes/replays');
-    expect(at('#/profiles')).toBe('panes/profiles');
-    expect(at('#/needs')).toBe('panes/needs');
+    expect(at('')).toBe('live/live');
+    expect(at('#/s/s_k3f9a2')).toBe('live/live');
+    expect(at('#/overview')).toBe('live/live');
+    expect(at('#/live/pj_a7k2m9')).toBe('live/live');
+    expect(at('#/needs')).toBe('needs/needs');
+    expect(at('#/activity')).toBe('library/activity');
+    expect(at('#/activity/s/s_k3f9a2')).toBe('library/activity');
+    expect(at('#/activity/p/pj_a7k2m9')).toBe('library/activity');
+    expect(at('#/projects')).toBe('library/projects');
+    expect(at('#/projects/pj_a7k2m9')).toBe('library/projects');
+    expect(at('#/replays/r_ab3k9d2m')).toBe('library/replays');
     expect(at('#/workflows/w_signin01')).toBe('library/workflows');
     expect(at('#/sites/git.example')).toBe('library/sites');
-    expect(at('#/workspaces')).toBe('workspaces/workspaces');
-    expect(at('#/keys')).toBe('workspaces/keys');
-    expect(at('#/connect')).toBe('workspaces/connect');
-    expect(at('#/settings')).toBe('settings/settings');
+    expect(at('#/profiles')).toBe('setup/profiles');
+    expect(at('#/workspaces')).toBe('setup/workspaces');
+    expect(at('#/keys')).toBe('setup/keys');
+    expect(at('#/connect')).toBe('setup/connect');
+    expect(at('#/browsers')).toBe('setup/browsers');
+    expect(at('#/settings')).toBe('setup/settings');
+  });
+
+  it('say which views show one workspace', () => {
+    expect(ofOneWorkspace({ view: 'live' })).toBe(false);
+    expect(ofOneWorkspace({ view: 'needs' })).toBe(false);
+    expect(ofOneWorkspace({ view: 'browsers' })).toBe(false);
+    expect(ofOneWorkspace({ view: 'settings' })).toBe(true);
+    expect(ofOneWorkspace({ view: 'projects', id: '' })).toBe(true);
   });
 
   it('have one tab for every view, each in one place, the first its default', () => {
@@ -90,17 +105,8 @@ describe('places', () => {
         expect(parseRoute(routeHash(t.route))).toEqual(t.route);
       }
     }
-    expect(places.panes.tabs[0].route).toEqual({ view: 'sessions' });
-    expect(places.workspaces.tabs[0].route).toEqual({ view: 'workspaces' });
-  });
-
-  it('are entered on the tab last open there, and from inside on the first', () => {
-    const sites = { view: 'sites', id: 'git.example' } as const;
-    expect(entryOf('library', { view: 'sessions' }, {})).toEqual({ view: 'workflows', id: '' });
-    expect(entryOf('library', { view: 'sessions' }, { library: sites })).toEqual(sites);
-    expect(entryOf('library', sites, { library: sites })).toEqual({ view: 'workflows', id: '' });
-    expect(entryOf('panes', { view: 'keys' }, { panes: { view: 'session', id: 's_1' } })).toEqual({ view: 'sessions' });
-    expect(entryOf('panes', { view: 'keys' }, { panes: { view: 'overview' } })).toEqual({ view: 'overview' });
+    expect(places.live.tabs[0].route).toEqual({ view: 'live' });
+    expect(places.setup.tabs[0].route).toEqual({ view: 'connect' });
   });
 });
 

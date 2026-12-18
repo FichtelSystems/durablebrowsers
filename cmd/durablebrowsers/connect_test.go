@@ -22,7 +22,7 @@ func TestConnectCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, "12 tools answered") || !strings.Contains(out, "skill") || strings.Contains(out, "dbk_") {
 		t.Fatalf("claude --wsl: %v\n%s", err, out)
 	}
-	if out, err = cliRun(t, d, connectCmd, "check", "--wsl", "Ubuntu"); err != nil || !strings.Contains(out, "12 tools") {
+	if out, err = cliRun(t, d, connectCmd, "check", "--wsl", "Ubuntu"); err != nil || !strings.Contains(out, "12 tools") || strings.Contains(out, "skill") {
 		t.Errorf("check: %v\n%s", err, out)
 	}
 	if out, err = cliRun(t, d, connectCmd, "check"); err == nil || !strings.Contains(err.Error(), "no line") {
@@ -37,6 +37,9 @@ func TestConnectCommand(t *testing.T) {
 	}
 	if out, err = cliRun(t, d, connectCmd, "claude", "--replace", "--no-skill"); err != nil || !strings.Contains(out, "tools answered") {
 		t.Errorf("claude --replace: %v\n%s", err, out)
+	}
+	if out, err = cliRun(t, d, connectCmd, "check"); err != nil || !strings.Contains(out, "not the durablebrowsers skill") || !strings.Contains(out, "`durablebrowsers connect claude` installs it") {
+		t.Errorf("check of a line without the skill: %v\n%s", err, out)
 	}
 	if _, err = cliRun(t, d, connectCmd, "claude", "--wsl", "Nope"); err == nil || !strings.Contains(err.Error(), "no such target") {
 		t.Errorf("an unknown distro: %v", err)

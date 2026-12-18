@@ -535,6 +535,7 @@ ended more than 30 days ago is deleted when the next login is made.
 | DELETE | `/api/v1/sessions/{id}` | | `204`; closes it. `?keep=1` hibernates a profile session instead (this is Pause: "Control"). It is no longer the caller's current session |
 | PATCH | `/api/v1/sessions/{id}` | `{"control": "you"}` | `200` `Session`; owner only (a key is `403`). `control` is `both`, `you` or `agent`, nothing else is taken (`400` `bad_field`, a closed session `410`). See "Control" |
 | GET | `/api/v1/sessions/{id}/picture` | | `image/jpeg`: the session's last still. A live session gives a fresh one of its selected tab (at most the page's own size), a sleeping one the one taken when its browser ended; `Cache-Control: private, no-store`. While a secret may be on the page (after a fill, until another document loads) no new still is taken and the one before is given, or `404` when there is none; `404` `not_found` also when there is none yet (a session that never had a page) and for a session outside the caller's scope. Owner, a workspace key of its workspace (a view key too), an app key that manages it. The daemon keeps one file per session (`sessions/<id>/last.jpg`, at most 2 MB) and deletes it with the session |
+| GET | `/api/v1/pictures/{id}` | | `image/jpeg`: a picture a tool answered with (`browser_screenshot`, the frames of `browser_navigate`, the pages of `browser_pdf`), by the id its answer gave (`picture id s_7fk2mq-p4`: the session's id and the picture's number in it, never given twice); `browser_screenshot {"id": …}` gives the same. `Cache-Control: private, max-age=86400, immutable`. A session keeps its last 50 pictures (at most 8 MB each, 64 MB in all) for a day in `sessions/<id>/pictures/` and deletes them with the session; they stay while it sleeps. `404` `not_found` for one that is gone and for a session outside the caller's scope. Owner, a workspace key of its workspace (a view key too), an app key that manages it |
 | GET | `/api/v1/sessions/{id}/events` | `?limit=50&cursor=…` | `EventPage`: that session's log, newest first |
 | GET | `/api/v1/workspaces/{ws}/events` | `?limit=50&cursor=…` | `EventPage`: the whole workspace's log, newest first |
 | GET | `/api/v1/projects/{id}/events` | `?limit=50&cursor=…` | `EventPage`: the calls and steps of one project, newest first |
@@ -1803,7 +1804,7 @@ interface DaemonInfo {
   warmBrowser: boolean         // a shared browser is kept ready, so a session without a profile opens as a new context in it; true by default
   page: {                      // what the owner's page remembers; kept here because the page's origin is new at every start ("The page's settings")
     theme?: 'dark' | 'light'   // absent: dark
-    workspace?: string         // the workspace chosen in the rail, or "all" for All workspaces
+    workspace?: string         // the workspace the page's views of one workspace show ("all" from an earlier page is read as none)
     layouts?: { [workspaceId: string]: { kind: '1'|'2'|'3'|'4'|'6'|'9', panes: (string | null)[], focus: number, auto?: boolean } }  // All workspaces' under "all"
   }
 }
@@ -2292,7 +2293,8 @@ ConnectSetup {
 ConnectStep { name: string; ok: boolean; detail: string }
 // name: "key", "key file", "remove" (an earlier line), "claude", "skill", "check", "old key"
 
-ConnectCheck { ok: boolean; tools: number; ms: number; detail: string }
+ConnectCheck { ok: boolean; tools: number; ms: number; detail: string;
+  skill: "none" | "ours" | "other" | "" }    // the skill durablebrowsers beside the line; "" when there is no line
 ```
 
 | Method | Path | Body | Answer |

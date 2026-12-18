@@ -344,6 +344,8 @@ func (s *Server) routes() []route {
 		api("POST /api/v1/sessions/{id}/approval/refuse", s.approvalRefuse, doc{summary: "Refuse the call that waits for approval on a session, with an optional reason", access: managers, in: decideIn{}}),
 		api("GET /api/v1/sessions/{id}/picture", s.sessionPicture, doc{summary: "The session's last still, as a JPEG, also while it sleeps", access: anyone, media: "image/jpeg",
 			notes: "A live session gives a fresh one; a sleeping one the one taken when its browser ended. 404 when there is none yet."}),
+		api("GET /api/v1/pictures/{id}", s.keptPicture, doc{summary: "A picture a tool answered with, by the id its answer gave (picture id s_…-p4)", access: anyone, media: "image/jpeg",
+			notes: "A session keeps its last 50 pictures for a day, and they end with it. 404 for one that is gone and for a session outside the caller's scope."}),
 		api("GET /api/v1/sessions/{id}/events", s.sessionEvents, doc{summary: "A page of a session's log, newest first", access: anyone, out: eventPageJSON{}, query: pageQuery}),
 		api("GET /api/v1/workspaces/{ws}/events", s.workspaceEvents, doc{summary: "A page of a workspace's log, newest first", access: anyone, out: eventPageJSON{}, query: pageQuery}),
 		api("GET /api/v1/projects/{id}/events", s.projectEvents, doc{summary: "A page of a project's calls, newest first", access: anyone, out: eventPageJSON{}, query: pageQuery}),

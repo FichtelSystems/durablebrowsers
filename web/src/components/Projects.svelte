@@ -17,7 +17,14 @@
   import StateDot from './StateDot.svelte';
   import WorkflowTable from './WorkflowTable.svelte';
 
-  let { client, workspace, now, id, onopen }: { client: Client; workspace: Workspace; now: number; id: string; onopen: (id: string) => void } = $props();
+  let {
+    client,
+    workspace,
+    now,
+    id,
+    onopen,
+    onworkspace,
+  }: { client: Client; workspace: Workspace; now: number; id: string; onopen: (id: string) => void; onworkspace?: (ws: string) => void } = $props();
 
   const say = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
@@ -28,6 +35,8 @@
   let listRead = 0;
   let projectRead = 0;
   let shownWorkspace = untrack(() => workspace.id);
+  // The workspace a project's detail asked for, so that changing to it does not close the project.
+  let opening = '';
 
   $effect(() => {
     const ws = workspace.id;
@@ -35,7 +44,8 @@
     list = null;
     if (ws !== shownWorkspace) {
       shownWorkspace = ws;
-      if (untrack(() => id)) onopen('');
+      // A project opened from another workspace brought its own along: it stays open.
+      if (untrack(() => id) && untrack(() => opening) !== ws) onopen('');
     }
     client
       .projects(ws)
@@ -52,7 +62,11 @@
       .project(id)
       .then((d) => {
         if (mine !== projectRead) return;
-        if (d.project.workspace !== ws) return onopen('');
+        if (d.project.workspace !== ws) {
+          if (!onworkspace) return onopen('');
+          opening = d.project.workspace;
+          return onworkspace(d.project.workspace);
+        }
         detail = d;
       })
       .catch((e) => mine === projectRead && ((detail = null), (error = say(e))));
@@ -64,6 +78,7 @@
     <PageHead title={detail.project.name} sub={detail.project.remote ? `${detail.project.path} · ${detail.project.remote}` : detail.project.path}>
       {#snippet actions()}
         <button class="btn quiet sm" onclick={() => onopen('')}><Icon name="enter" size={13} />All projects</button>
+        <a class="btn quiet sm" href={routeHash({ view: 'live', project: detail!.project.id })}><Icon name="overview" size={13} />Live</a>
         <a class="btn quiet sm" href={routeHash({ view: 'activity', scope: 'project', id: detail!.project.id })}><Icon name="activity" size={13} />Activity</a>
       {/snippet}
     </PageHead>

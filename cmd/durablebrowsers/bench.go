@@ -26,7 +26,7 @@ var benchBudgets = []struct{ What, Budget string }{
 	{"The daemon idle, no session live", "under 60 MB, no CPU"},
 	{"The app with 30 tiles of still pages", "under 3 % of one core"},
 	{"The focused pane", "60 frames a second, under 100 ms from input to picture"},
-	{"The `core` tool list", "under 2000 tokens as a client receives it (`TestCoreListOnTheWire`)"},
+	{"The `core` tool list", "under 2600 tokens as a client receives it (`TestCoreListOnTheWire`)"},
 }
 
 const (
@@ -40,7 +40,7 @@ const (
 	budgetPageToken  = 6000
 	budgetIdle       = 60 << 20
 	budgetIdleCPU    = 0.01
-	budgetCoreTokens = 2000
+	budgetCoreTokens = 2600
 	// charsPerToken is the rule of thumb of every token count of this repository.
 	charsPerToken = 4
 )

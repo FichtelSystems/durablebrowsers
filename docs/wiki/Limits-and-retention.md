@@ -21,9 +21,9 @@ or `none`. A setting you did not change runs by its default.
   run at once in a workspace, one per session; closing the session or stopping the daemon ends
   it. Its pictures are kept in the daemon's memory for 30 minutes after its end. Seeing a running
   watch in the page: after 1.0, #111.
-- Memory is shown: each live session's tile in the overview shows what its browser's processes hold,
-  and the overview's head the total of the daemon's browsers, as the private memory Task Manager
-  lists, and the budget it is held to. A session with a profile has a browser of its own and shows all
+- Memory is shown: an enlarged session shows what its browser's processes hold at its foot, and the
+  top bar the total of the daemon's browsers (point at it), as the private memory Task Manager lists, and the
+  budget it is held to; from 90 % of the budget the top bar shows it in amber. A session with a profile has a browser of its own and shows all
   of it; a session without one shares a browser, and shows its tab's renderer and an equal part of the
   browser's other processes. The figures are read every 5 seconds and may be that old.
 - The memory budget: the daemon's browsers may hold half of the machine's memory by default
@@ -72,8 +72,8 @@ owner's token.
 
 An agent that reads text pays in memory and time for pictures it never sees. A light session leaves
 them out: images, sound and film, web fonts, and any request to the hosts of a block list. The live
-picture then shows the page without them, and the pane says so in its toolbar (`Light: images, fonts
-left out`, with the reason on hover); the session's tile in the overview carries the same mark.
+picture then shows the page without them, and the enlarged session says so in its toolbar (`Light:
+images, fonts left out`, with the reason on hover); its tile in Live carries a light mark at its foot.
 
 - In the page, Settings has the group `Light pages` for the workspace: `Leave out images`, `Leave
   out sound and film`, `Leave out fonts` (each `true` or `false`, `false` by default) and `Leave out
@@ -107,6 +107,7 @@ rule that caused it.
 | Unused profile goes to the trash after (`profileUnusedTrash`) | never | A profile no session used for that long goes to the trash. |
 | Trash is emptied after (`trashPurge`) | 7 days | A profile in the trash is deleted for good; until then it can be restored. |
 | Replays nobody saved are deleted after (`replayDelete`) | 14 days | A session's replay ([Replays and workflows](Replays-and-workflows.md)) goes that long after its last step: its pictures and its steps. A saved one stays. |
+| Pictures with an id (fixed, no setting) | 1 day, 50 a session | A picture a tool answered with ([Keys and clients](Keys-and-clients.md#pictures-pdfs-and-first-frames)) goes after a day, the oldest first beyond 50 or 64 MB, and with its session. |
 | Cache trimmed above (`profileCacheTrim`) | 500 MB | A sleeping profile above it loses Chrome's caches, never its cookies or storage. |
 | Disk quota (`diskQuota`) | none | Above it the caches go first; then new profiles are refused, and the page's "Needs you" shows "Limits reached" with a button to Settings, until it is below again. Only the owner may set it. |
 

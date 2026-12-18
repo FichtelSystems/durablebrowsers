@@ -25,6 +25,12 @@ function fixtures(now: number): State {
     { id: 'ws_p113', name: 'softpipe-113', createdAt: now - 1 * 24 * 60 * minute, managedBy: { id: 'k_spapp', name: 'softpipe' } },
   ];
   const app: Project = { id: 'pj_a7k2m9', name: 'app', path: '/home/dw/src/app', remote: 'git@git.example:dw/app.git' };
+  // Projects of both workspaces: "app" twice (dev and shop), and "invoices", whose sessions all sleep.
+  const api: Project = { id: 'pj_api00001', name: 'api', path: '/home/dw/src/api', remote: 'git@git.example:dw/api.git' };
+  const tests: Project = { id: 'pj_s3h0p1', name: 'shop-tests', path: '/home/dw/src/shop-tests', remote: '' };
+  const shopApp: Project = { id: 'pj_shopapp1', name: 'app', path: '/home/dw/shop/app', remote: 'git@git.example:shop/app.git' };
+  const store: Project = { id: 'pj_store001', name: 'storefront', path: '/home/dw/shop/storefront', remote: 'git@git.example:shop/storefront.git' };
+  const invoices: Project = { id: 'pj_invc0001', name: 'invoices', path: '/home/dw/shop/invoices', remote: '' };
   const s = (x: Partial<Session> & Pick<Session, 'id' | 'workspaceId' | 'state'>): Session => ({
     name: '',
     profile: '',
@@ -54,6 +60,14 @@ function fixtures(now: number): State {
       s({ id: 's_m4q7e3', workspaceId: 'ws_dev', state: 'live', keyId: '', client: 'owner', name: 'by hand', title: 'Example Domain', url: 'https://example.com/', lastUsedAt: now - 9 * minute }),
       s({ id: 's_r9a5h8', workspaceId: 'ws_shop', state: 'live', profile: 'shop-admin', client: 'orders-bot', title: 'Orders · Admin', url: 'https://shop.example/admin/orders', lastAction: 'browser_type e12', lastUsedAt: now - 1500 }),
       s({ id: 's_u6j3n7', workspaceId: 'ws_shop', state: 'hibernated', profile: 'supplier', client: 'orders-bot', reason: 'the daemon restarted', title: 'Supplier portal', url: 'https://supplier.example/', lastUsedAt: now - 2 * 24 * 60 * minute }),
+      s({ id: 's_a1p9k3', workspaceId: 'ws_dev', state: 'live', client: 'claude-code', agent: 'claude-code', project: api, title: 'Pipelines · dw/api', url: 'https://git.example/dw/api/-/pipelines', lastAction: 'browser_snapshot', createdAt: now - 40 * minute, lastUsedAt: now - 8000, memory: 160_000_000 }),
+      s({ id: 's_a2p8k4', workspaceId: 'ws_dev', state: 'live', client: 'cursor', agent: 'cursor', project: api, title: 'API reference', url: 'http://localhost:8080/docs', lastAction: 'browser_scroll down', createdAt: now - 30 * minute, lastUsedAt: now - 45_000, memory: 95_000_000 }),
+      s({ id: 's_t7s3h1', workspaceId: 'ws_dev', state: 'live', keyId: 'k_ci', client: 'ci-smoke', agent: 'claude-code', project: tests, title: 'Cart', url: 'https://shop.example/cart', lastAction: 'browser_click e4', createdAt: now - 20 * minute, lastUsedAt: now - 12_000, memory: 120_000_000 }),
+      s({ id: 's_h4p2a6', workspaceId: 'ws_shop', state: 'live', keyId: 'k_orders', client: 'claude-code', agent: 'claude-code', project: shopApp, title: 'Checkout · Shop', url: 'https://shop.example/checkout', lastAction: 'browser_type e12', createdAt: now - 25 * minute, lastUsedAt: now - 3000, memory: 140_000_000 }),
+      s({ id: 's_f5r8n2', workspaceId: 'ws_shop', state: 'live', keyId: 'k_orders', client: 'cursor', agent: 'cursor', project: store, title: 'Storefront', url: 'http://localhost:3000/', lastAction: 'browser_navigate', createdAt: now - 15 * minute, lastUsedAt: now - 30_000, memory: 110_000_000 }),
+      s({ id: 's_f6r9n3', workspaceId: 'ws_shop', state: 'live', keyId: 'k_orders', client: 'codex', agent: 'codex', project: store, title: 'Product · Lamp', url: 'http://localhost:3000/p/lamp', lastAction: 'browser_snapshot', createdAt: now - 10 * minute, lastUsedAt: now - 60_000, memory: 105_000_000 }),
+      s({ id: 's_i1v4c7', workspaceId: 'ws_shop', state: 'hibernated', keyId: 'k_orders', profile: 'billing', client: 'claude-code', project: invoices, reason: 'idle for 10 min', title: 'Invoices · Billing', url: 'https://billing.example/invoices', lastUsedAt: now - 70 * minute }),
+      s({ id: 's_i2v5c8', workspaceId: 'ws_shop', state: 'hibernated', keyId: 'k_orders', client: 'claude-code', project: invoices, reason: 'idle for 10 min', title: 'Tax report', url: 'https://billing.example/tax', lastUsedAt: now - 90 * minute }),
     ],
     keys: [
       { id: 'k_claude', kind: 'workspace', workspaceId: 'ws_dev', name: 'claude', createdAt: now - 30 * 24 * 60 * minute, lastUsedAt: now - 4000, limits: null, tools: 'core', role: 'control', expiresAt: 0, oldSecretUntil: 0 },
@@ -65,7 +79,7 @@ function fixtures(now: number): State {
       { id: 'k_nightly', kind: 'app', workspaceId: '', name: 'nightly', createdAt: now - 6 * 24 * 60 * minute, lastUsedAt: 0, limits: { maxWorkspaces: 5, maxSessions: 0, maxLive: 2 }, tools: ['browser_navigate', 'browser_snapshot'], role: 'control', expiresAt: 0, oldSecretUntil: 0 },
       { id: 'k_p112', kind: 'workspace', workspaceId: 'ws_p112', name: 'worker-112', createdAt: now - 2 * 24 * 60 * minute, lastUsedAt: now - 60_000, limits: null, tools: 'core', role: 'control', expiresAt: 0, oldSecretUntil: 0 },
     ],
-    limits: { maxLive: 20, live: 4, memory: 1_210_000_000, memoryBudget: 8_000_000_000 },
+    limits: { maxLive: 20, live: 10, memory: 1_210_000_000, memoryBudget: 8_000_000_000 },
     firstPage: FIRST_PAGE,
     counts: { sessions: 0, starting: 0, live: 0, hibernated: 0, failed: 0, workspaces: {} },
   };
@@ -183,16 +197,39 @@ function draw(session: Session, width: number, tick: number): Promise<Blob> {
   const c = new OffscreenCanvas(w, h);
   const g = c.getContext('2d')!;
   const u = w / 100;
+  // Each session a page of its own look: a hue and a layout from its id.
+  const seed = [...session.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const hue = seed % 360;
+  const kind = seed % 3;
   g.fillStyle = '#f4f5f7';
   g.fillRect(0, 0, w, h);
-  g.fillStyle = '#ffffff';
+  g.fillStyle = kind === 1 ? `hsl(${hue} 45% 22%)` : '#ffffff';
   g.fillRect(0, 0, w, 7 * u);
+  g.fillStyle = `hsl(${hue} 70% 50%)`;
+  g.fillRect(3 * u, 2.2 * u, 2.6 * u, 2.6 * u);
+  g.fillStyle = kind === 1 ? '#ffffff' : '#1f2328';
+  g.font = `600 ${2.4 * u}px system-ui, sans-serif`;
+  g.fillText(session.title || 'about:blank', 7 * u, 4.4 * u, 80 * u);
+  let left = 3 * u;
+  if (kind === 0) {
+    g.fillStyle = '#e8eaee';
+    g.fillRect(0, 7 * u, 18 * u, h);
+    left = 22 * u;
+  }
   g.fillStyle = '#1f2328';
-  g.font = `600 ${2.6 * u}px system-ui, sans-serif`;
-  g.fillText(session.title || 'about:blank', 3 * u, 4.6 * u, 90 * u);
+  g.font = `650 ${3.4 * u}px system-ui, sans-serif`;
+  g.fillText((session.title || '').split(' · ')[0], left, 14 * u, 70 * u);
+  if (kind === 2) {
+    for (let c = 0; c < 3; c++) {
+      g.fillStyle = '#ffffff';
+      g.fillRect(left + c * 31 * u, 19 * u, 29 * u, 22 * u);
+      g.fillStyle = `hsl(${(hue + c * 40) % 360} 60% 55%)`;
+      g.fillRect(left + c * 31 * u + 2 * u, 33 * u, (8 + ((seed >> c) % 16)) * u, 5 * u);
+    }
+  }
   g.fillStyle = '#d7dbe0';
-  for (let row = 0; row < 7; row++) {
-    g.fillRect(3 * u, (11 + row * 6.5) * u, (40 + ((row * 37 + session.id.charCodeAt(3)) % 50)) * u, 2.4 * u);
+  for (let row = 0; row < 6; row++) {
+    g.fillRect(left, ((kind === 2 ? 46 : 20) + row * 6.5) * u, (30 + ((row * 37 + seed) % 40)) * u, 2.2 * u);
   }
   // Something that moves, so that the stream is seen to run.
   const x = 3 * u + ((tick * 2.5 * u) % (90 * u));
@@ -264,9 +301,55 @@ function pageOf(log: Event[], mine: (e: Event) => boolean, limit: number, cursor
   return { events, next: more ? events[events.length - 1].id : '' };
 }
 
+const PAGES: [string, string][] = [
+  ['Pull request !482 · dw/app', 'https://git.example/dw/app/-/merge_requests/482'],
+  ['API latency · Grafana', 'https://grafana.example/d/api?from=now-6h'],
+  ['Payments · Dashboard', 'https://pay.example/dashboard/payments'],
+  ['Inbox · Linear', 'https://linear.example/team/inbox'],
+  ['Vite + Svelte', 'http://localhost:5173/'],
+  ['Issues · Sentry', 'https://sentry.example/organizations/dw/issues/'],
+  ['Runes · Svelte docs', 'https://svelte.example/docs/svelte/what-are-runes'],
+  ['Deployments · Vercel', 'https://deploy.example/dw/app/deployments'],
+  ['Orders · Admin', 'https://shop.example/admin/orders'],
+  ['Search results', 'https://search.example/?q=chrome+for+testing'],
+  ['Sign in · Bank', 'https://bank.example/login'],
+  ['Pipelines · dw/api', 'https://git.example/dw/api/-/pipelines'],
+];
+const CLIENTS = ['claude-code', 'cursor', 'softpipe/w-112', 'codex', 'claude-code', 'orders-bot'];
+const ACTIONS = ['browser_click e7', 'browser_snapshot', 'browser_type e12', 'browser_navigate', 'browser_wait_for', 'browser_scroll down'];
+
+/*
+ `?live=N` in the address shows N live sessions in the first workspace (one of them starting, one waiting
+ for an approval), for a look at the grid at that count; `?live=0&fresh` is a daemon with no key yet.
+ */
+function scenario(state: State, app: Project): boolean {
+  const q = new URLSearchParams(globalThis.location?.search ?? '');
+  if (!q.has('live')) return false;
+  const n = Math.max(0, Math.min(60, Number(q.get('live')) || 0));
+  const now = Date.now();
+  const projects: (Project | null)[] = [app, { ...app, id: 'pj_api00001', name: 'api', path: '/home/dw/src/api' }, null, { ...app, id: 'pj_docs0001', name: 'docs', path: '/home/dw/src/docs' }];
+  const kept = state.sessions.filter((s) => s.workspaceId !== 'ws_dev' || s.state === 'hibernated' || s.state === 'failed');
+  const made: Session[] = Array.from({ length: n }, (_, i) => {
+    const [title, url] = PAGES[i % PAGES.length];
+    return {
+      id: `s_live${String(i).padStart(2, '0')}`, workspaceId: 'ws_dev', name: '', profile: i % 3 === 0 ? 'gitlab' : '', forkOf: '', kind: 'tab',
+      state: i === 2 && n > 3 ? 'starting' : 'live', reason: '', client: CLIENTS[i % CLIENTS.length], keyId: 'k_claude', project: projects[i % projects.length],
+      agent: '', url, title, createdAt: now - (n - i) * 7 * minute, lastUsedAt: now - ((i * 7919) % 300) * 1000, lastAction: ACTIONS[i % ACTIONS.length], memory: 90_000_000 + i * 13_000_000,
+    };
+  });
+  state.sessions = [...made, ...kept];
+  if (q.has('fresh')) {
+    state.sessions = [];
+    state.keys = [];
+  }
+  state.limits.live = state.sessions.filter((s) => s.state === 'live').length;
+  return true;
+}
+
 export function mockClient(): Client {
   const state = fixtures(Date.now());
   const app = state.sessions[0].project!;
+  const shown = scenario(state, app);
   const log = eventFixtures(Date.now(), app);
   for (const s of state.sessions) s.lastEvent = log.filter((e) => e.sessionId === s.id).at(-1) ?? null;
   const record = (s: Session, tool: string, args: string, failed: boolean, text: string) => {
@@ -309,7 +392,8 @@ export function mockClient(): Client {
 
   let updateCheck = false;
   let warmBrowser = true;
-  const page: PageSettings = {};
+  // `?theme=light` starts the page in its light theme.
+  const page: PageSettings = new URLSearchParams(globalThis.location?.search ?? '').get('theme') === 'light' ? { theme: 'light' } : {};
   const mockDaemon = (): DaemonInfo => ({
     warmBrowser,
     page: structuredClone(page),
@@ -334,6 +418,13 @@ export function mockClient(): Client {
     ],
     quotas: [{ id: 'q_disk001', workspaceId: 'ws_dev', setting: 'retention.diskQuota', used: '10.2GB', limit: '10GB', since: Date.now() - 40 * minute }],
   };
+  if (shown) {
+    const has = (id: string) => state.sessions.some((s) => s.id === id);
+    const needs = state.needsYou;
+    needs.handoffs = has('s_live04') ? [{ ...needs.handoffs[0], sessionId: 's_live04' }] : [];
+    needs.approvals = has('s_live01') ? [{ ...needs.approvals[0], workspaceId: 'ws_dev', sessionId: 's_live01', client: 'cursor' }] : [];
+    if (!has('s_live01')) needs.quotas = [];
+  }
 
   const endHandoff = (sessionId: string) => {
     const needs = state.needsYou!;
@@ -527,10 +618,7 @@ export function mockClient(): Client {
     },
     async setPage(patch) {
       for (const [k, v] of Object.entries(patch)) {
-        if (k === 'layouts') {
-          page.layouts = { ...page.layouts, ...(v as Record<string, unknown>) };
-          for (const id of Object.keys(page.layouts)) if (page.layouts[id] === null) delete page.layouts[id];
-        } else if (v === null) delete (page as Record<string, unknown>)[k];
+        if (v === null) delete (page as Record<string, unknown>)[k];
         else (page as Record<string, unknown>)[k] = v;
       }
       return mockDaemon();
@@ -665,6 +753,11 @@ export function mockClient(): Client {
     async callTool(sid, name, args) {
       const s = find(sid);
       const shown = Object.entries(args as Record<string, unknown>).map(([k, v]) => `${k}=${k === 'url' ? String(v) : '••••'}`).join(' ');
+      // A call wakes a session that sleeps.
+      if (s.state === 'hibernated') {
+        s.state = 'live';
+        s.reason = '';
+      }
       if (name !== 'browser_navigate') {
         record(s, name, shown, false, s.url);
         changed();

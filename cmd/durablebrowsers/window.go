@@ -32,8 +32,13 @@ const (
 )
 
 const (
+	// The smallest window in logical pixels (96 DPI); a screen's scale makes it larger in pixels.
 	minWindowWidth, minWindowHeight = 480, 360
 	maxWindowSide                   = 32768
+	// A first window takes this share of its screen's work area.
+	windowShare = 0.85
+	// A kept place is restored only when this much of its title bar is on a screen (logical pixels).
+	titleBarHeight, titleBarGrip = 32, 120
 )
 
 type placement struct {
@@ -44,9 +49,62 @@ type placement struct {
 	Maximized bool  `json:"maximized"`
 }
 
+// valid is the floor of every screen: the minimum at 96 DPI. fitPlacement holds a place to its screen's scale.
 func (p placement) valid() bool {
 	w, h := int64(p.Right)-int64(p.Left), int64(p.Bottom)-int64(p.Top)
 	return w >= minWindowWidth && h >= minWindowHeight && w <= maxWindowSide && h <= maxWindowSide
+}
+
+// screen is a monitor as the window sees it: its work area in physical pixels and its DPI.
+type screen struct {
+	Left, Top, Right, Bottom int32
+	DPI                      uint32
+}
+
+func scaled(logical int32, dpi uint32) int32 {
+	if dpi == 0 {
+		dpi = 96
+	}
+	return int32((int64(logical)*int64(dpi) + 48) / 96)
+}
+
+// minWindowSize is the smallest window on a screen of dpi, in pixels.
+func minWindowSize(dpi uint32) (w, h int32) {
+	return scaled(minWindowWidth, dpi), scaled(minWindowHeight, dpi)
+}
+
+// reachable reports whether p's title bar lies on s enough to be grabbed, and p is at least s's minimum.
+func (s screen) reachable(p placement) bool {
+	mw, mh := minWindowSize(s.DPI)
+	if !p.valid() || p.Right-p.Left < mw || p.Bottom-p.Top < mh {
+		return false
+	}
+	left, right := max(p.Left, s.Left), min(p.Right, s.Right)
+	top, bottom := max(p.Top, s.Top), min(p.Top+scaled(titleBarHeight, s.DPI), s.Bottom)
+	return right-left >= scaled(titleBarGrip, s.DPI) && bottom-top >= scaled(titleBarHeight, s.DPI)/2
+}
+
+// centred is a window of windowShare of s's work area in its middle, never below the minimum.
+func (s screen) centred() placement {
+	mw, mh := minWindowSize(s.DPI)
+	w := max(int32(float64(s.Right-s.Left)*windowShare), mw)
+	h := max(int32(float64(s.Bottom-s.Top)*windowShare), mh)
+	left := s.Left + (s.Right-s.Left-w)/2
+	top := max(s.Top+(s.Bottom-s.Top-h)/2, s.Top)
+	return placement{Left: left, Top: top, Right: left + w, Bottom: top + h}
+}
+
+// fitPlacement is where the window opens: the kept place when a present screen shows it (its maximized
+// flag kept), else centred on home, the screen it opens on. A place never holds a minimized window.
+func fitPlacement(kept placement, screens []screen, home screen) placement {
+	for _, s := range screens {
+		if s.reachable(kept) {
+			return kept
+		}
+	}
+	p := home.centred()
+	p.Maximized = kept.Maximized
+	return p
 }
 
 func loadPlacement(data string) placement {

@@ -1,6 +1,6 @@
 import type { Light, Session, State } from './types';
 
-export type Route = { view: 'sessions' } | { view: 'overview' } | { view: 'workspaces' } | { view: 'keys' } | { view: 'connect' } | { view: 'profiles' } | { view: 'needs' } | { view: 'settings' } | { view: 'workflows'; id: string } | { view: 'replays'; id: string } | { view: 'sites'; id: string } | { view: 'projects'; id: string } | { view: 'session'; id: string } | { view: 'activity'; scope: 'workspace' | 'session' | 'project'; id: string };
+export type Route = { view: 'live'; project?: string } | { view: 'workspaces' } | { view: 'browsers' } | { view: 'keys' } | { view: 'connect' } | { view: 'profiles' } | { view: 'needs' } | { view: 'settings' } | { view: 'workflows'; id: string } | { view: 'replays'; id: string } | { view: 'sites'; id: string } | { view: 'projects'; id: string } | { view: 'session'; id: string } | { view: 'activity'; scope: 'workspace' | 'session' | 'project'; id: string };
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '');
@@ -17,25 +17,29 @@ export function parseRoute(hash: string): Route {
   if (site && !site[1]?.includes('..')) return { view: 'sites', id: site[1] ?? '' };
   const p = /^\/projects(?:\/([\w-]+))?$/.exec(path);
   if (p) return { view: 'projects', id: p[1] ?? '' };
+  const l = /^\/live\/([\w%.~:-]+)$/.exec(path);
+  if (l) return { view: 'live', project: l[1] };
   if (path === '/workspaces') return { view: 'workspaces' };
+  if (path === '/browsers') return { view: 'browsers' };
   if (path === '/keys') return { view: 'keys' };
   if (path === '/connect') return { view: 'connect' };
   if (path === '/profiles') return { view: 'profiles' };
   if (path === '/needs') return { view: 'needs' };
   if (path === '/settings') return { view: 'settings' };
-  if (path === '/overview') return { view: 'overview' };
-  return { view: 'sessions' };
+  // The live grid, also for an address it replaced (the overview's).
+  return { view: 'live' };
 }
 
 export function routeHash(r: Route): string {
   if (r.view === 'session') return `#/s/${r.id}`;
   if (r.view === 'activity') return r.scope === 'workspace' ? '#/activity' : `#/activity/${r.scope === 'session' ? 's' : 'p'}/${r.id}`;
-  if (r.view === 'overview') return '#/overview';
   if (r.view === 'workflows') return r.id ? `#/workflows/${r.id}` : '#/workflows';
   if (r.view === 'replays') return r.id ? `#/replays/${r.id}` : '#/replays';
   if (r.view === 'sites') return r.id ? `#/sites/${r.id}` : '#/sites';
   if (r.view === 'projects') return r.id ? `#/projects/${r.id}` : '#/projects';
+  if (r.view === 'live' && r.project) return `#/live/${r.project}`;
   if (r.view === 'workspaces') return '#/workspaces';
+  if (r.view === 'browsers') return '#/browsers';
   if (r.view === 'keys') return '#/keys';
   if (r.view === 'connect') return '#/connect';
   if (r.view === 'profiles') return '#/profiles';
@@ -43,57 +47,52 @@ export function routeHash(r: Route): string {
   return r.view === 'settings' ? '#/settings' : '#/';
 }
 
-/* The rail's four places; each view of the page is a tab of one of them. */
-export type Place = 'panes' | 'library' | 'workspaces' | 'settings';
+/*
+ The page's places: Live and Needs you in the top bar, Setup and Library in its menu. Each view is a tab of
+ one place; the menu lists the tabs of Setup and Library.
+ */
+export type Place = 'live' | 'needs' | 'setup' | 'library';
 export type TabId = Exclude<Route['view'], 'session'>;
-export type Tab = { id: TabId; label: string; route: Route };
+export type Tab = { id: TabId; label: string; route: Route; icon: string; hint: string };
 
 export const places: Record<Place, { label: string; tabs: Tab[] }> = {
-  panes: {
-    label: 'Panes',
+  live: { label: 'Live', tabs: [{ id: 'live', label: 'Live', route: { view: 'live' }, icon: 'overview', hint: 'every running session' }] },
+  needs: { label: 'Needs you', tabs: [{ id: 'needs', label: 'Needs you', route: { view: 'needs' }, icon: 'handoff', hint: 'hand-offs, approvals, failed sessions, limits' }] },
+  setup: {
+    label: 'Setup',
     tabs: [
-      { id: 'sessions', label: 'Panes', route: { view: 'sessions' } },
-      { id: 'overview', label: 'Overview', route: { view: 'overview' } },
-      { id: 'activity', label: 'Activity', route: { view: 'activity', scope: 'workspace', id: '' } },
-      { id: 'projects', label: 'Projects', route: { view: 'projects', id: '' } },
-      { id: 'replays', label: 'Replays', route: { view: 'replays', id: '' } },
-      { id: 'profiles', label: 'Profiles', route: { view: 'profiles' } },
-      { id: 'needs', label: 'Needs you', route: { view: 'needs' } },
+      { id: 'connect', label: 'Connect', route: { view: 'connect' }, icon: 'plug', hint: 'Claude Code, Cursor or another client' },
+      { id: 'keys', label: 'Keys', route: { view: 'keys' }, icon: 'key', hint: 'API keys and app keys' },
+      { id: 'profiles', label: 'Profiles', route: { view: 'profiles' }, icon: 'profile', hint: 'logins kept between sessions' },
+      { id: 'workspaces', label: 'Workspaces', route: { view: 'workspaces' }, icon: 'layers', hint: 'make, rename and delete' },
+      { id: 'browsers', label: 'Browsers', route: { view: 'browsers' }, icon: 'browser', hint: 'Chrome and the builds profiles pin' },
+      { id: 'settings', label: 'Settings', route: { view: 'settings' }, icon: 'settings', hint: 'limits, retention, the daemon' },
     ],
   },
   library: {
-    label: 'Workflows & Sites',
+    label: 'Library',
     tabs: [
-      { id: 'workflows', label: 'Workflows', route: { view: 'workflows', id: '' } },
-      { id: 'sites', label: 'Sites', route: { view: 'sites', id: '' } },
+      { id: 'workflows', label: 'Workflows', route: { view: 'workflows', id: '' }, icon: 'workflow', hint: 'steps saved per site, in versions' },
+      { id: 'sites', label: 'Sites', route: { view: 'sites', id: '' }, icon: 'globe', hint: 'notes for agents, packs, a profile per site' },
+      { id: 'replays', label: 'Replays', route: { view: 'replays', id: '' }, icon: 'film', hint: 'what each session did, played back' },
+      { id: 'projects', label: 'Projects', route: { view: 'projects', id: '' }, icon: 'folder', hint: 'notes, workflows and history per project' },
+      { id: 'activity', label: 'Activity', route: { view: 'activity', scope: 'workspace', id: '' }, icon: 'activity', hint: 'every call and step' },
     ],
   },
-  workspaces: {
-    label: 'Workspaces',
-    tabs: [
-      { id: 'workspaces', label: 'Workspaces', route: { view: 'workspaces' } },
-      { id: 'keys', label: 'Keys', route: { view: 'keys' } },
-      { id: 'connect', label: 'Connect', route: { view: 'connect' } },
-    ],
-  },
-  settings: { label: 'Settings', tabs: [{ id: 'settings', label: 'Settings', route: { view: 'settings' } }] },
 };
 
 export function tabOf(r: Route): TabId {
-  return r.view === 'session' ? 'sessions' : r.view;
+  return r.view === 'session' ? 'live' : r.view;
 }
 
 export function placeOf(r: Route): Place {
   const tab = tabOf(r);
-  return (Object.keys(places) as Place[]).find((p) => places[p].tabs.some((t) => t.id === tab)) ?? 'panes';
+  return (Object.keys(places) as Place[]).find((p) => places[p].tabs.some((t) => t.id === tab)) ?? 'live';
 }
 
-/* Where the rail's entry of a place leads: back to the tab last open there, or, from inside the place, to its first tab. */
-export function entryOf(place: Place, current: Route, last: Partial<Record<Place, Route>>): Route {
-  const first = places[place].tabs[0].route;
-  if (placeOf(current) === place) return first;
-  const r = last[place];
-  return r && r.view !== 'session' ? r : first;
+/* The views of one workspace; the others show every workspace, or none. */
+export function ofOneWorkspace(r: Route): boolean {
+  return !['live', 'session', 'needs', 'workspaces', 'browsers'].includes(r.view);
 }
 
 export function pickWorkspace(state: State, chosen: string): string {
@@ -105,8 +104,7 @@ export function sessionsOf(state: State, workspace: string): Session[] {
   return state.sessions.filter((s) => s.workspaceId === workspace && s.state !== 'closed');
 }
 
-/* The switcher's choice that shows the sessions of every workspace. A workspace's id starts with ws_, so it
-   is never this; it is also the key of the panes kept for it. */
+/* What an earlier page kept for All workspaces; a workspace's id starts with ws_, so it is never this. */
 export const ALL = 'all';
 
 export function openSessions(state: State): Session[] {

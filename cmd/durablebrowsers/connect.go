@@ -28,6 +28,18 @@ type connectCheck struct {
 	Tools  int    `json:"tools"`
 	MS     int64  `json:"ms"`
 	Detail string `json:"detail"`
+	Skill  string `json:"skill"`
+}
+
+const skillMissing = "Claude Code there has the line but not the durablebrowsers skill: its agents are not told how the tools work or what the full set adds"
+
+// skillFix is how the skill is installed where Claude Code has the line without it.
+func skillFix(distro string) string {
+	again := "durablebrowsers connect claude"
+	if distro != "" {
+		again += " --wsl " + distro
+	}
+	return "`" + again + "` installs it with the line (a new key: give --tools and --workspace as the old one had)"
 }
 
 type connectTarget struct {
@@ -141,6 +153,9 @@ func connectCommand(args []string, out io.Writer) error {
 			return errors.New("the line of Claude Code does not work: " + res.Detail)
 		}
 		fmt.Fprintf(out, "The line of Claude Code works: %d tools in %d ms.\n", res.Tools, res.MS)
+		if res.Skill == "none" {
+			fmt.Fprintf(out, "%s.\n%s.\n", skillMissing, skillFix(*distro))
+		}
 		return nil
 	case "remove":
 		var res struct {

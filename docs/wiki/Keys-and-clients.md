@@ -21,7 +21,12 @@ durablebrowsers key create --name NAME [--workspace default] [--client LABEL]
   default, of its last call). Two clients on one label that send no folder (an HTTP
   client) share one browser: give each its own label.
 - `--tools` is the set of tools the client sees: `core` (the default), `full`, or names separated by
-  commas. A tool outside the set is refused, and the answer names the set that has it.
+  commas. `core` is what most agents need, a UI review included: open, navigate, snapshot, read, find,
+  click, type, press, fill, hover, scroll, viewport (any size), screenshot, tabs, wait, workflow and
+  close. `full` adds the rest: select, drag, upload, batch, evaluate, console, network, cookies, state,
+  dialogs, downloads, hand-off, secrets, render, animation, watch and transcript. A tool outside the set
+  is refused, and the answer names the set that has it. An agent on a key short of `full` is told,
+  when it connects, which tools `full` adds and that you can widen the key (`key tools` below).
 - `--role view` makes a key that reads the state, the log and the pictures over REST and calls no tool;
   it has no MCP line to paste.
 - `--expires` is when it stops working: `30d`, `12h`, a date or an RFC 3339 time.
@@ -46,6 +51,23 @@ the files are forgotten when the tab closes or the session ends or sleeps. At mo
 - Through `durablebrowsers mcp` the agent may give `dir`, a folder on its own machine, instead of the
   files: the bridge reads it (dot files and folders and `node_modules` are left out, and the answer
   says which) and sends its files. The daemon itself never reads a folder for it.
+
+## Pictures, PDFs and first frames
+
+- `browser_screenshot` takes the view, the whole page, one element (`ref`, scrolled into view) or a
+  part of the view (`clip`, CSS pixels). Every picture a tool answers with has an id, like
+  `s_7fk2mq-p4`: `browser_screenshot {"id": …}` gives it back to any key of the same workspace, and
+  `GET /api/v1/pictures/<id>` to anyone who may see the session. A session keeps its last 50
+  pictures (8 MB each, 64 MB in all) for a day in its folder (`sessions/<id>/pictures`); they go
+  with the session, and stay while it sleeps.
+- `browser_navigate` with `frames` (`[0, 100, 300, 1000]`, at most 8, up to 10 000 ms) takes
+  pictures at those times after the navigation began, for what a page shows before its scripts
+  ran; the answer gives their ids, one sheet of them and when the page was shown and loaded.
+- `browser_pdf` (full set) reads a PDF as text, the one the tab shows, an address or a download,
+  paged, and with `pictures` up to 4 pages as pictures. Chrome gives the file and draws the pages;
+  the daemon reads their text itself. An encrypted PDF, or one whose fonts carry no map of their
+  letters (many scans and CJK files), has no text there: its pictures still show it.
+- Only Chrome runs here: no Firefox or Safari engine (not planned for this release).
 
 ## From WSL
 
@@ -140,7 +162,7 @@ durablebrowsers key revoke ID
 
 `key ls` never shows a secret. `rotate` prints a new secret once and says how long the old one keeps
 working (the grace: 1 hour by default, 0s to 7 days); paste the new one into the client before then.
-`revoke` stops a key at once ("ID revoked"). The page's Keys tab (under Workspaces) does the same.
+`revoke` stops a key at once ("ID revoked"). The page's Keys (under Setup in the menu) does the same.
 A key's role never changes: make a new key.
 
 ## Keys for an app

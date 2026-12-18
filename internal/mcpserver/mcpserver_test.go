@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,7 +39,8 @@ func TestServerCacheKeepsOnlyNamedSets(t *testing.T) {
 
 // The core list as a client receives it: the JSON of each tool as newServer builds it, and the server's instructions.
 func TestCoreListOnTheWire(t *testing.T) {
-	chars, full := len(instructions), 0
+	core := instructionsFor(tools.SetCore)
+	chars, full := len(core), 0
 	for _, tool := range tools.Of(tools.SetFull) {
 		data, err := json.Marshal(mcpTool(tool))
 		if err != nil {
@@ -51,12 +53,40 @@ func TestCoreListOnTheWire(t *testing.T) {
 		}
 		t.Logf("%s (%s): %d characters, about %d tokens", tool.Name, set, len(data), len(data)/4)
 	}
-	t.Logf("instructions: %d characters, about %d tokens", len(instructions), len(instructions)/4)
+	t.Logf("instructions: %d characters, about %d tokens; for core %d, about %d", len(instructions), len(instructions)/4, len(core), len(core)/4)
 	t.Logf("the core list on the wire: %d characters, about %d tokens; full: about %d", chars, chars/4, (full+len(instructions))/4)
 	if got, err := CoreListChars(); err != nil || got != chars {
 		t.Errorf("CoreListChars (what the bench reports) is %d, %v; the test counted %d", got, err, chars)
 	}
-	if chars >= 4*2000 { // under 2000 tokens, as the bench and the plan say
-		t.Errorf("the core list on the wire is about %d tokens: the budget is under 2000", chars/4)
+	if chars >= 4*2600 { // under 2600 tokens, as the bench and the plan say
+		t.Errorf("the core list on the wire is about %d tokens: the budget is under 2600", chars/4)
+	}
+}
+
+// A key short of full is told what full adds and who widens it; a full key is told nothing of sets.
+func TestInstructionsNameWhatFullAdds(t *testing.T) {
+	if got := instructionsFor(tools.SetFull); got != instructions {
+		t.Errorf("full: %q", got)
+	}
+	core := instructionsFor(tools.SetCore)
+	if instructionsFor("") != core || !strings.Contains(core, "Your key has the core tools") || !strings.Contains(core, "durablebrowsers key tools") {
+		t.Errorf("core: %q", core)
+	}
+	for _, name := range tools.Beyond(tools.SetFull, tools.SetCore) {
+		if !strings.Contains(core, " "+strings.TrimPrefix(name, "browser_")) {
+			t.Errorf("core's instructions do not name %s: %q", name, core)
+		}
+	}
+	for _, name := range []string{"hover", "scroll", "viewport", "navigate"} {
+		if strings.Contains(core, " "+name+",") || strings.Contains(core, " "+name+":") {
+			t.Errorf("core's instructions name %s, which core has: %q", name, core)
+		}
+	}
+	list := instructionsFor("browser_navigate,browser_snapshot")
+	if !strings.Contains(list, "Your key has a list of tools") || !strings.Contains(list, " click,") || !strings.Contains(list, " hover,") {
+		t.Errorf("a list: %q", list)
+	}
+	if none := instructionsFor("-"); !strings.Contains(none, "Your key has no tools") {
+		t.Errorf("no tools: %q", none)
 	}
 }

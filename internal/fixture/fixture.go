@@ -68,6 +68,7 @@ var Pages = []Page{
 	{"/form", "Form", []string{`textbox "Name"`, `checkbox "Subscribe"`, `combobox "Country"`, `listbox "Colours"`, `button "Send"`}},
 	{"/keys", "Keys", []string{`textbox "Type here"`, `Nothing pressed.`}},
 	{"/drag", "Drag", []string{`button "Card"`, `button "Done"`, `button "Help"`, `region "Log"`}},
+	{"/pointer", "Pointer", []string{`canvas "Board"`, `Alpha`, `checkbox "Dark mode"`, `switch "Dark mode switch"`}},
 	{"/devtools", "Devtools", []string{`button "Go"`, `Nothing ran.`}},
 	{"/wait", "Wait", []string{`Loading…`}},
 	{"/watch", "Watch", []string{`heading "Watch" [level=1]`}},

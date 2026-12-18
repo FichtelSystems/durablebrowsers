@@ -3,8 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/page"
@@ -37,7 +39,9 @@ var base = []Tool{
 		run: open,
 	},
 	{
-		Name:        "browser_navigate",
+		Name: "browser_navigate",
+		// Pictures at times after the navigation began (early.go): a tester's, not shown for the budget.
+		Hidden:      []string{"frames"},
 		Title:       "Go to an address",
 		Description: "Open an address and read the page. Answers with a snapshot: a line an element, [ref=eN] on what can be clicked or typed into.",
 		Schema: json.RawMessage(`{"type": "object", "required": ["url"], "properties": {
@@ -61,9 +65,10 @@ var base = []Tool{
 	{
 		Name:        "browser_click",
 		Title:       "Click",
-		Description: "Click the element with that ref. Answers with what changed on the page, or with the new page.",
+		Description: "Click a ref, or x, y px into it. Answers with what changed, or the new page.",
 		Schema: json.RawMessage(`{"type": "object", "required": ["ref"], "properties": {
 			"ref": {"type": "string", "description": "From a snapshot, like e12."},
+			"x": {"type": "number"}, "y": {"type": "number"},
 			"button": {"enum": ["left", "right", "middle"]},
 			"double": {"type": "boolean"},
 			"modifiers": {"type": "array", "items": {"enum": ["Alt", "Control", "Meta", "Shift"]}},
@@ -84,25 +89,26 @@ var base = []Tool{
 	},
 	{
 		Name:        "browser_screenshot",
+		Hidden:      []string{"clip"},
 		Title:       "Take a picture",
 		Description: "A picture of the page, for layout or images; act with browser_snapshot.",
 		Schema: json.RawMessage(`{"type": "object", "properties": {
-			"fullPage": {"type": "boolean", "description": "The whole page, not only the view."},
-			"devices": {"type": "array", "maxItems": 6, "items": {"type": "string"}, "description": "One picture at each device's size, like [\"desktop\", \"iphone 15\"]."},
+			"fullPage": {"type": "boolean"},
+			"ref": {"type": "string"},
+			"id": {"type": "string"},
+			"devices": {"type": "array", "maxItems": 6, "items": {"type": "string"}, "description": "One picture a device: [\"desktop\", \"iphone 15\"]."},
 			` + sessionArg + `}}`),
 		ReadOnly: true,
 		run:      screenshot,
 	},
 	{
-		Name:  "browser_viewport",
-		Title: "Change the page's size",
-		Description: "Make the page a device's size or any size, for you and the owner alike. Without arguments it says the current size. " +
-			"A device name that fits several is answered with the list.",
+		Name:        "browser_viewport",
+		Title:       "Change the page's size",
+		Description: "Make the page a device's size or any size, for you and the owner alike. Without arguments it says the current size.",
 		Schema: json.RawMessage(`{"type": "object", "properties": {
 			` + deviceArgs + `,
 			` + sessionArg + `}}`),
-		Full: true,
-		run:  viewport,
+		run: viewport,
 	},
 	{
 		Name:        "browser_close",
@@ -249,6 +255,7 @@ func open(ctx context.Context, k *call, args json.RawMessage) (*Result, error) {
 func navigate(ctx context.Context, k *call, args json.RawMessage) (*Result, error) {
 	var a struct {
 		URL, Session string
+		Frames       []int
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -256,6 +263,12 @@ func navigate(ctx context.Context, k *call, args json.RawMessage) (*Result, erro
 	address, err := k.r.address(k.c.WorkspaceID, a.URL)
 	if err != nil {
 		return nil, err
+	}
+	if a.Frames != nil {
+		if k.batch != nil {
+			return nil, errors.New("frames are pictures, which a batch does not take: call browser_navigate on its own")
+		}
+		return k.navigateFrames(ctx, a.Session, address, a.Frames)
 	}
 	k.goesTo(address)
 	return k.on(ctx, a.Session, true, "browser_navigate", func(ctx context.Context, p *page.Page, out *strings.Builder) (string, error) {
@@ -296,15 +309,21 @@ func click(ctx context.Context, k *call, args json.RawMessage) (*Result, error) 
 		Ref, Session, Button string
 		Double               bool
 		Modifiers            []string
+		X, Y                 *float64
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
+	at, err := pointOf(a.X, a.Y)
+	if err != nil {
+		return nil, err
+	}
 	return k.on(ctx, a.Session, false, withRef("browser_click", a.Ref), func(ctx context.Context, p *page.Page, out *strings.Builder) (string, error) {
-		desc, navigated, err := p.ClickWith(ctx, a.Ref, page.ClickOptions{Button: a.Button, Double: a.Double, Modifiers: a.Modifiers})
+		desc, navigated, err := p.ClickWith(ctx, a.Ref, page.ClickOptions{Button: a.Button, Double: a.Double, Modifiers: a.Modifiers, At: at})
 		if err != nil {
 			return "", err
 		}
+		desc += atPoint(at)
 		verb := "clicked "
 		switch {
 		case a.Double && a.Button != "" && a.Button != "left":
@@ -371,12 +390,24 @@ func acted(ctx context.Context, p *page.Page, out *strings.Builder, note string,
 
 func screenshot(ctx context.Context, k *call, args json.RawMessage) (*Result, error) {
 	var a struct {
-		Session  string
-		FullPage bool
-		Devices  []string
+		Session, Ref, ID string
+		FullPage         bool
+		Devices          []string
+		Clip             *page.Clip
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	switch {
+	case a.ID != "":
+		if a.Ref != "" || a.Clip != nil || a.FullPage || len(a.Devices) > 0 {
+			return nil, errors.New("id takes no other argument: it gives back a picture as it was taken")
+		}
+		return k.givenShot(a.ID)
+	case a.Ref != "" && (a.Clip != nil || a.FullPage || len(a.Devices) > 0):
+		return nil, errors.New("ref is a picture of its element alone: it takes no clip, fullPage or devices")
+	case a.Clip != nil && len(a.Devices) > 0:
+		return nil, errors.New("clip takes no devices")
 	}
 	var looks []page.Look
 	if len(a.Devices) > 0 {
@@ -389,7 +420,15 @@ func screenshot(ctx context.Context, k *call, args json.RawMessage) (*Result, er
 	var jpeg []byte
 	res, err := k.on(ctx, a.Session, false, "browser_screenshot", func(ctx context.Context, p *page.Page, out *strings.Builder) (string, error) {
 		var err error
-		if looks == nil {
+		switch {
+		case a.Ref != "":
+			var desc string
+			jpeg, desc, err = p.ElementShot(ctx, a.Ref)
+			return desc, err
+		case a.Clip != nil:
+			jpeg, err = p.ClipShot(ctx, *a.Clip, a.FullPage)
+			return "", err
+		case looks == nil:
 			jpeg, err = p.Screenshot(ctx, a.FullPage)
 			return "", err
 		}
@@ -405,7 +444,27 @@ func screenshot(ctx context.Context, k *call, args json.RawMessage) (*Result, er
 		return nil, err
 	}
 	res.Image = jpeg
+	res.Text += k.keepShot(jpeg)
 	return res, nil
+}
+
+// keepShot keeps a picture the call answers with and says its id, for browser_screenshot {"id"} or the REST
+// route to give it back; nothing when it could not be kept.
+func (k *call) keepShot(jpeg []byte) string {
+	id, err := k.r.host.KeepShot(k.scope(), k.session, jpeg)
+	if err != nil {
+		return ""
+	}
+	return "picture id " + id + "\n"
+}
+
+func (k *call) givenShot(id string) (*Result, error) {
+	jpeg, sessionID, taken, err := k.r.host.Shot(k.scope(), id)
+	if err != nil {
+		return nil, err
+	}
+	k.session = sessionID
+	return &Result{Text: fmt.Sprintf("picture id %s · taken %s ago\n", id, ago(time.Since(taken))), Image: jpeg}, nil
 }
 
 func closeSession(ctx context.Context, k *call, args json.RawMessage) (*Result, error) {

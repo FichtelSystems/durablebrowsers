@@ -141,6 +141,85 @@ func (p *Page) Scroll(ctx context.Context, ref, direction string, pixels int) (d
 	return desc, now.String(), nil
 }
 
+// WheelOptions is one turn of the wheel at a point.
+type WheelOptions struct {
+	Ref            string // the element it turns over; the middle of the view without one
+	At             *Point // a point in Ref's box instead of its middle
+	DeltaX, DeltaY float64
+	Modifiers      []string // keys held: Control makes many maps and boards zoom
+}
+
+// wheelWatch runs in the isolated world on an element or a document and notes the next wheel event that reaches its
+// window and whether the page cancelled the browser's own scroll or zoom; wheelRead reads that.
+const (
+	wheelWatch = `function() { // durablebrowsers wheel watch
+	const win = (this.ownerDocument || this).defaultView, w = {seen: false, taken: false}
+	win.__durablebrowsersWheel = w
+	win.addEventListener('wheel', e => { w.seen = true; w.taken = e.defaultPrevented }, {once: true})
+}`
+	wheelRead = `function() { // durablebrowsers wheel read
+	const w = (this.ownerDocument || this).defaultView.__durablebrowsersWheel
+	return w ? {seen: w.seen, taken: w.taken} : null
+}`
+)
+
+// Wheel turns the wheel once at an element (its middle or a point in it) or the middle of the view, and says whether the page took it.
+func (p *Page) Wheel(ctx context.Context, o WheelOptions) (desc, took string, err error) {
+	if o.DeltaX == 0 && o.DeltaY == 0 {
+		return "", "", fmt.Errorf("give deltaX or deltaY")
+	}
+	if o.At != nil && o.Ref == "" {
+		return "", "", fmt.Errorf("x and y are a point in ref's box: give ref")
+	}
+	mods, err := modifierBits(o.Modifiers)
+	if err != nil {
+		return "", "", err
+	}
+	actx, a, done := p.begin(ctx)
+	defer done()
+	v := p.Viewport()
+	x, y := float64(v.Width)/2, float64(v.Height)/2
+	call := func(fn string, out any) error {
+		return a.evaluate(actx, "("+fn+").call(document)", out)
+	}
+	if o.Ref != "" {
+		nd := hover
+		nd.at = o.At
+		n, r, err := a.at(actx, o.Ref, nd)
+		if err != nil {
+			return "", "", err
+		}
+		x, y, desc = r.x, r.y, n.desc
+		call = func(fn string, out any) error { return callOn(actx, n.session(p), r.obj, fn, out) }
+	}
+	watched := call(wheelWatch, nil) == nil
+	wheel := map[string]any{"type": "mouseWheel", "x": x, "y": y, "deltaX": o.DeltaX, "deltaY": o.DeltaY, "modifiers": mods}
+	if err := p.s.Call(actx, "Input.dispatchMouseEvent", wheel, nil); err != nil {
+		return "", "", err
+	}
+	if !watched {
+		return desc, "", nil
+	}
+	deadline := time.Now().Add(scrollWait)
+	for {
+		var w *struct{ Seen, Taken bool }
+		if call(wheelRead, &w) != nil || w == nil {
+			return desc, "", nil
+		}
+		switch {
+		case w.Taken:
+			return desc, "the page took it", nil
+		case w.Seen:
+			return desc, "the page let the browser scroll or zoom", nil
+		case !time.Now().Before(deadline):
+			return desc, "no wheel event reached the page", nil
+		}
+		if sleep(actx, scrollPause) != nil {
+			return desc, "", nil
+		}
+	}
+}
+
 // evaluate runs an expression in the tab's main frame, in the page's own world, and reads its value.
 func (p *Page) evaluate(ctx context.Context, expr string, out any) error {
 	var res callResult
@@ -177,41 +256,144 @@ func (p *Page) onDrag(e cdp.Event) {
 	}
 }
 
-// Drag presses the mouse on one element, moves it onto another and lets go, both once they are ready, within one action's time.
-func (p *Page) Drag(ctx context.Context, from, to string) (fromDesc, toDesc string, navigated bool, err error) {
+// DragOptions is a drag from an element: onto another, onto a point in another, or by an offset.
+type DragOptions struct {
+	From string
+	To   string // the element it ends on
+	At   *Point // a point in To's box instead of its middle
+	By   *Point // instead of To: where it ends, counted from where it starts
+	// Steps is how many moves the pointer makes on its way, dragSteps for 0, and Pause how long it rests at the end before it lets go.
+	Steps int
+	Pause time.Duration
+}
+
+// Dragged is what a drag did.
+type Dragged struct {
+	From, To  string // as a snapshot names them; To is "" for a drag by an offset
+	Navigated bool
+	// Took says in a few words whether the page took the drop, "" when that could not be read.
+	Took string
+}
+
+const (
+	dragSteps    = 10
+	MaxDragSteps = 50
+	MaxDragPause = 2 * time.Second
+)
+
+// dragStepPause is the time between two moves of a drag: about a frame, so that a page that follows the pointer on its frames sees each.
+var dragStepPause = 16 * time.Millisecond
+
+// dropWait is the most a drag waits after it let go for the page to show that it took the drop.
+var dropWait = 500 * time.Millisecond
+
+// dropWatch runs in the isolated world on the dragged element before the drag: it sums the document's elements and text
+// (their order too) and notes a drop event, which a page gets for HTML drag and drop only when it accepted the drag.
+const dropWatch = `function() { // durablebrowsers drop watch
+	const doc = this.ownerDocument, win = doc.defaultView
+	const sum = () => {
+		let h = 0, n = 0
+		const w = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+		for (let x = w.currentNode; x && n < 200000; x = w.nextNode(), n++) {
+			const s = x.nodeType === 3 ? x.data : x.nodeName
+			for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0
+			h = (Math.imul(h, 31) + 7) | 0
+		}
+		return h
+	}
+	const d = {before: sum(), dropped: false, sum}
+	win.__durablebrowsersDrop = d
+	win.addEventListener('drop', () => { d.dropped = true }, {capture: true, once: true})
+}`
+
+const dropRead = `function() { // durablebrowsers drop read
+	const d = this.ownerDocument.defaultView.__durablebrowsersDrop
+	return d ? {dropped: d.dropped, changed: d.sum() !== d.before} : null
+}`
+
+// sleep waits d or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (o DragOptions) check() error {
+	switch {
+	case o.To == "" && o.By == nil:
+		return fmt.Errorf("give to (a ref), or dx and dy")
+	case o.To != "" && o.By != nil:
+		return fmt.Errorf("give to or dx and dy, not both")
+	case o.At != nil && o.To == "":
+		return fmt.Errorf("x and y are a point in to's box: give to")
+	case o.Steps < 0 || o.Steps > MaxDragSteps:
+		return fmt.Errorf("steps is 1 to %d", MaxDragSteps)
+	case o.Pause < 0 || o.Pause > MaxDragPause:
+		return fmt.Errorf("pause is at most %d ms", MaxDragPause.Milliseconds())
+	}
+	return nil
+}
+
+// Drag presses the mouse on one element, moves it in steps onto another (or by an offset) and lets go, both once they are ready, within one action's time.
+func (p *Page) Drag(ctx context.Context, o DragOptions) (Dragged, error) {
+	var d Dragged
+	if err := o.check(); err != nil {
+		return d, err
+	}
+	steps := o.Steps
+	if steps == 0 {
+		steps = dragSteps
+	}
 	actx, a, done := p.begin(ctx)
 	defer done()
-	nt, err := p.node(to)
-	if err != nil {
-		return "", "", false, err
+	var nt node
+	var err error
+	if o.To != "" {
+		if nt, err = p.node(o.To); err != nil {
+			return d, err
+		}
+		// The target is made ready first: making the source ready then scrolls only if it must, and both are in view after.
+		a.silent = true
+		_, err = a.ready(actx, o.To, nt, need{Stable: true})
+		a.silent = false
+		if err != nil {
+			return d, err
+		}
 	}
-	// The target is made ready first: making the source ready then scrolls only if it must, and both are in view after.
-	a.silent = true
-	_, err = a.ready(actx, to, nt, need{Stable: true})
-	a.silent = false
+	nf, r, err := a.at(actx, o.From, hover)
 	if err != nil {
-		return "", "", false, err
+		return d, err
 	}
-	nf, r, err := a.at(actx, from, hover)
-	if err != nil {
-		return "", "", false, err
-	}
-	a.announce(actx, to, nt)
 	x1, y1 := r.x, r.y
-	x2, y2, err := p.point(actx, to, nt)
-	if err != nil {
-		return "", "", false, err
+	var x2, y2 float64
+	v := p.Viewport()
+	if o.To != "" {
+		a.announce(actx, o.To, nt, o.At)
+		if x2, y2, err = p.pointIn(actx, o.To, nt, o.At); err != nil {
+			return d, err
+		}
+		if x2 < 0 || y2 < 0 || x2 >= float64(v.Width) || y2 >= float64(v.Height) {
+			return d, fmt.Errorf("%s (%s) and %s (%s) are not in view together: scroll so that both are, or resize the page", o.From, nf.desc, o.To, nt.desc)
+		}
+	} else {
+		x2, y2 = x1+o.By.X, y1+o.By.Y
+		if x2 < 0 || y2 < 0 || x2 >= float64(v.Width) || y2 >= float64(v.Height) {
+			return d, fmt.Errorf("dx, dy %s from the middle of %s (%s) ends outside the view (%d x %d px)", o.By, o.From, nf.desc, v.Width, v.Height)
+		}
 	}
-	if v := p.Viewport(); x2 < 0 || y2 < 0 || x2 >= float64(v.Width) || y2 >= float64(v.Height) {
-		return "", "", false, fmt.Errorf("%s (%s) and %s (%s) are not in view together: scroll so that both are, or resize the page", from, nf.desc, to, nt.desc)
-	}
+	// What the page does with the drop is read against what it was before; a page that does not let it be read only loses the word on it.
+	fs := nf.session(p)
+	watched := callOn(actx, fs, r.obj, dropWatch, nil) == nil
 	// What a drag of the page hands over is kept until it is dropped; an old one is gone.
 	select {
 	case <-p.drags:
 	default:
 	}
 	if err := p.s.Call(actx, "Input.setInterceptDrags", map[string]any{"enabled": true}, nil); err != nil {
-		return "", "", false, err
+		return d, err
 	}
 	defer func() {
 		ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -226,39 +408,70 @@ func (p *Page) Drag(ctx context.Context, from, to string) (fromDesc, toDesc stri
 		}
 		return p.s.Call(actx, "Input.dispatchMouseEvent", ev, nil)
 	}
-	steps := []struct {
-		typ     string
-		x, y    float64
-		buttons int
-	}{
-		{"mouseMoved", x1, y1, 0},
-		{"mousePressed", x1, y1, 1},
-		// A drag begins once the pointer moved a few pixels.
-		{"mouseMoved", x1 + 6, y1 + 6, 1},
-		{"mouseMoved", (x1 + x2) / 2, (y1 + y2) / 2, 1},
-		{"mouseMoved", x2, y2, 1},
+	if err := mouse("mouseMoved", x1, y1, 0); err != nil {
+		return d, err
 	}
-	for _, s := range steps {
-		if err := mouse(s.typ, s.x, s.y, s.buttons); err != nil {
-			return "", "", false, err
+	if err := mouse("mousePressed", x1, y1, 1); err != nil {
+		return d, err
+	}
+	// A drag begins once the pointer moved a few pixels; then it goes the way in steps, a frame apart.
+	if err := mouse("mouseMoved", x1+6, y1+6, 1); err != nil {
+		return d, err
+	}
+	for i := 1; i <= steps; i++ {
+		if err := sleep(actx, dragStepPause); err != nil {
+			return d, err
 		}
+		f := float64(i) / float64(steps)
+		if err := mouse("mouseMoved", x1+(x2-x1)*f, y1+(y2-y1)*f, 1); err != nil {
+			return d, err
+		}
+	}
+	if err := sleep(actx, o.Pause); err != nil {
+		return d, err
 	}
 	var data json.RawMessage
 	select {
 	case data = <-p.drags:
 	case <-time.After(dragWait):
 	case <-actx.Done():
-		return "", "", false, actx.Err()
+		return d, actx.Err()
 	}
 	if data != nil {
 		for _, typ := range []string{"dragEnter", "dragOver", "drop"} {
 			if err := p.s.Call(actx, "Input.dispatchDragEvent", map[string]any{"type": typ, "x": x2, "y": y2, "data": data}, nil); err != nil {
-				return "", "", false, err
+				return d, err
 			}
 		}
 	}
 	if err := mouse("mouseReleased", x2, y2, 0); err != nil {
-		return "", "", false, err
+		return d, err
 	}
-	return nf.desc, nt.desc, p.settle(ctx, starts), nil
+	if watched {
+		d.Took = took(actx, fs, r.obj)
+	}
+	d.From, d.To, d.Navigated = nf.desc, nt.desc, p.settle(ctx, starts)
+	return d, nil
+}
+
+// took reads after a drop whether the page took it, until it shows that it did or dropWait is over.
+func took(ctx context.Context, s *cdp.Session, obj string) string {
+	deadline := time.Now().Add(dropWait)
+	for {
+		var res *struct{ Dropped, Changed bool }
+		if callOn(ctx, s, obj, dropRead, &res) != nil || res == nil {
+			return ""
+		}
+		switch {
+		case res.Dropped:
+			return "the page took the drop"
+		case res.Changed:
+			return "the page's elements changed"
+		case !time.Now().Before(deadline):
+			return "no drop event and no element changed"
+		}
+		if sleep(ctx, actPause) != nil {
+			return ""
+		}
+	}
 }

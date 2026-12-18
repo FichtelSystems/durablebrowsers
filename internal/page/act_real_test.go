@@ -284,12 +284,86 @@ func TestRealScroll(t *testing.T) {
 // The card is dragged by HTML drag and drop, which Chrome hands to the daemon.
 func TestRealDrag(t *testing.T) {
 	ctx, p, _, snap := at(t, "/drag")
-	from, to, _, err := p.Drag(ctx, refOf(t, snap, `button "Card"`), refOf(t, snap, `button "Done"`))
-	if err != nil || from != `button "Card"` || to != `button "Done"` {
-		t.Fatalf("drag: %q %q %v", from, to, err)
+	d, err := p.Drag(ctx, DragOptions{From: refOf(t, snap, `button "Card"`), To: refOf(t, snap, `button "Done"`)})
+	if err != nil || d.From != `button "Card"` || d.To != `button "Done"` || d.Took != "the page took the drop" {
+		t.Fatalf("drag: %+v %v", d, err)
 	}
 	if got := status(t, ctx, p, "out"); got != "Card dropped on Done." {
 		t.Errorf("after the drag: %q", got)
+	}
+}
+
+// A click at a point of a canvas hits what is drawn there, which no element of its own stands for.
+func TestRealClickAtAPointOfACanvas(t *testing.T) {
+	ctx, p, _, snap := at(t, "/pointer")
+	board := refOf(t, snap, `canvas "Board"`)
+	if _, _, err := p.ClickWith(ctx, board, ClickOptions{At: &Point{X: 230, Y: 150}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, ctx, p, "hit"); got != "Hit red at 230,150. Zoom 1.00" {
+		t.Errorf("inside the square: %q", got)
+	}
+	if _, _, err := p.Click(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, ctx, p, "hit"); got != "Missed. Zoom 1.00" {
+		t.Errorf("the middle: %q", got)
+	}
+	if _, _, err := p.ClickWith(ctx, board, ClickOptions{At: &Point{X: 400, Y: 10}}); err == nil || !strings.Contains(err.Error(), "is outside") {
+		t.Errorf("a point outside the canvas: %v", err)
+	}
+}
+
+// A list that sorts on pointer moves follows a drag in steps, and the answer says the page changed.
+func TestRealSteppedDragSortsAList(t *testing.T) {
+	ctx, p, _, snap := at(t, "/pointer")
+	alpha := refOf(t, snap, "Alpha")
+	gamma := refOf(t, snap, "Gamma")
+	d, err := p.Drag(ctx, DragOptions{From: alpha, To: gamma, At: &Point{X: 10, Y: 30}, Pause: 100 * time.Millisecond})
+	if err != nil || d.Took != "the page's elements changed" {
+		t.Fatalf("drag: %+v %v", d, err)
+	}
+	if got := status(t, ctx, p, "sorted"); got != "Sorted: Beta, Gamma, Alpha." {
+		t.Errorf("after the drag: %q", got)
+	}
+	// Moved back by an offset.
+	snap, err = p.Snapshot(ctx, SnapshotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Drag(ctx, DragOptions{From: refOf(t, snap, "Alpha"), By: &Point{Y: -90}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, ctx, p, "sorted"); got != "Sorted: Alpha, Beta, Gamma." {
+		t.Errorf("after the drag by an offset: %q", got)
+	}
+}
+
+// Control and the wheel over a canvas zoom it, and the answer says the page took the wheel.
+func TestRealControlWheelZooms(t *testing.T) {
+	ctx, p, _, snap := at(t, "/pointer")
+	board := refOf(t, snap, `canvas "Board"`)
+	_, took, err := p.Wheel(ctx, WheelOptions{Ref: board, At: &Point{X: 50, Y: 50}, DeltaY: -120, Modifiers: []string{"Control"}})
+	if err != nil || took != "the page took it" {
+		t.Fatalf("%q %v", took, err)
+	}
+	if got := status(t, ctx, p, "hit"); got != "Zoomed. Zoom 1.25" {
+		t.Errorf("after the wheel: %q", got)
+	}
+	if _, took, err = p.Wheel(ctx, WheelOptions{Ref: board, DeltaY: 120}); err != nil || took != "the page let the browser scroll or zoom" {
+		t.Errorf("without Control: %q %v", took, err)
+	}
+}
+
+// A checkbox hidden under its own switch is clicked through the switch, and the answer says so.
+func TestRealHiddenInputSwitch(t *testing.T) {
+	ctx, p, _, snap := at(t, "/pointer")
+	desc, _, err := p.Click(ctx, refOf(t, snap, `checkbox "Dark mode"`))
+	if err != nil || !strings.HasPrefix(desc, `checkbox "Dark mode" through switch "Dark mode switch" [ref=`) {
+		t.Fatalf("%q %v", desc, err)
+	}
+	if got := status(t, ctx, p, "mode"); got != "Dark." {
+		t.Errorf("after the click: %q", got)
 	}
 }
 

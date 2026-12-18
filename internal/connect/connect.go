@@ -111,6 +111,7 @@ type Check struct {
 	Tools  int    `json:"tools"`
 	MS     int64  `json:"ms"`
 	Detail string `json:"detail"`
+	Skill  string `json:"skill" doc:"none, ours or other: the skill durablebrowsers in Claude Code's skills folder there; empty when there is no line"`
 }
 
 type Config struct {

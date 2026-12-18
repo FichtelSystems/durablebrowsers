@@ -132,6 +132,9 @@ type Tab struct {
 	Scripts          map[string]string
 
 	Mouse         []string
+	Points        []string // each mouse event as "type x,y"
+	WheelTaken    bool     // the page cancels the browser's own scroll of a wheel
+	Dropped       string   // what a drag's drop did: "drop", "changed" or "" for nothing
 	Keys          []string
 	Selected      []string
 	Files         []string
@@ -178,10 +181,12 @@ type Browser struct {
 	FrameSettles int
 	Ready        map[int][]string
 	Blocker      int
-	Kinds        map[int]string
-	HTMLDrag     bool
-	moving       map[int]bool
-	covering     bool
+	// OwnControl is the node the page says is the own control of an element that is covered, 0 for none.
+	OwnControl int
+	Kinds      map[int]string
+	HTMLDrag   bool
+	moving     map[int]bool
+	covering   bool
 
 	patterns    []fetchPattern
 	paused      map[string]paused
@@ -195,8 +200,10 @@ type Browser struct {
 	Fulfilled []string
 	log       string
 
-	Script        map[string]Script
-	scripts       map[string]Script
+	Script  map[string]Script
+	scripts map[string]Script
+	// Resources are the bytes Page.getResourceContent gives, by address.
+	Resources     map[string][]byte
 	Evaluated     []string
 	EvalArgs      []string
 	SilentNewTabs bool
@@ -909,7 +916,13 @@ func (b *Browser) handle(r request) (result any, events []map[string]any, fail s
 		}
 		return map[string]any{"model": map[string]any{"content": []float64{l, t, l + 600, t, l + 600, t + 300, l, t + 300}}}, nil, ""
 	case "Page.getFrameTree":
-		return map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": tab.ID, "loaderId": fmt.Sprintf("L%s-%d", tab.ID, tab.loader)}}}, nil, ""
+		return map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": tab.ID, "url": tab.URL, "loaderId": fmt.Sprintf("L%s-%d", tab.ID, tab.loader)}}}, nil, ""
+	case "Page.getResourceContent":
+		data, ok := b.Resources[str("url")]
+		if !ok {
+			return nil, nil, "No resource with given URL found"
+		}
+		return map[string]any{"content": base64.StdEncoding.EncodeToString(data), "base64Encoded": true}, nil, ""
 	case "Page.navigate":
 		if b.stops(str("url"), "Document") {
 			return deferred{}, []map[string]any{b.pause(paused{url: str("url"), tab: tab, session: r.SessionID, nav: true, reply: &r}, "Document")}, ""
@@ -997,6 +1010,9 @@ func (b *Browser) handle(r request) (result any, events []map[string]any, fail s
 		return none, nil, ""
 	case "Input.dispatchMouseEvent":
 		tab.Mouse = append(tab.Mouse, fmt.Sprintf("%s %s %d %d", str("type"), str("button"), num("clickCount"), num("modifiers")))
+		px, _ := p["x"].(float64)
+		py, _ := p["y"].(float64)
+		tab.Points = append(tab.Points, fmt.Sprintf("%s %g,%g", str("type"), px, py))
 		if str("type") == "mouseWheel" {
 			dy, _ := p["deltaY"].(float64)
 			tab.ScrollY = min(max(tab.ScrollY+dy, 0), float64(2000-tab.ViewHeight))
@@ -1112,6 +1128,10 @@ func (b *Browser) handle(r request) (result any, events []map[string]any, fail s
 		case strings.Contains(expr, "durablebrowsers clock"): // the daemon's clock goes in
 			tab.Clock = append(tab.Clock, "install")
 			return map[string]any{"result": map[string]any{"type": "object", "objectId": "K" + tab.ID}}, nil, ""
+		case strings.Contains(expr, "durablebrowsers wheel read"):
+			return map[string]any{"result": map[string]any{"type": "object", "value": map[string]any{"seen": true, "taken": tab.WheelTaken}}}, nil, ""
+		case strings.Contains(expr, "durablebrowsers wheel watch"):
+			return map[string]any{"result": map[string]any{"type": "undefined"}}, nil, ""
 		case strings.Contains(expr, "requestAnimationFrame"): // two frames were drawn
 			return map[string]any{"result": map[string]any{"type": "number", "value": 1}}, nil, ""
 		case strings.Contains(expr, "innerWidth"):
@@ -1287,6 +1307,17 @@ func (b *Browser) callFunction(tab *Tab, where int, p map[string]any) (any, []ma
 		return value(state)
 	case strings.Contains(fn, "n.parentNode || n.host"): // is the hit one this?
 		return value(len(args) == 1 && args[0] == obj)
+	case strings.Contains(fn, "durablebrowsers own control"):
+		if b.OwnControl == 0 {
+			return value(nil)
+		}
+		return object(b.OwnControl)
+	case strings.Contains(fn, "durablebrowsers wheel watch"), strings.Contains(fn, "durablebrowsers drop watch"):
+		return value(nil)
+	case strings.Contains(fn, "durablebrowsers wheel read"):
+		return value(map[string]any{"seen": true, "taken": tab.WheelTaken})
+	case strings.Contains(fn, "durablebrowsers drop read"):
+		return value(map[string]any{"dropped": tab.Dropped == "drop", "changed": tab.Dropped != ""})
 	case strings.Contains(fn, "closest('dialog"): // what is in the way: itself
 		return object(node)
 	case strings.Contains(fn, "getSelection"): // select what a field holds

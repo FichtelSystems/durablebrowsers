@@ -352,6 +352,60 @@ func TestWindowRaisesTheOpenOne(t *testing.T) {
 	}
 }
 
+func TestFitPlacement(t *testing.T) {
+	// A 4K screen at 150 % with the taskbar below, and a 1080p screen at 100 % to its left.
+	big := screen{Left: 0, Top: 0, Right: 3840, Bottom: 2088, DPI: 144}
+	small := screen{Left: -1920, Top: 0, Right: 0, Bottom: 1040, DPI: 96}
+	screens := []screen{big, small}
+
+	first := fitPlacement(placement{}, screens, big)
+	if w, h := first.Right-first.Left, first.Bottom-first.Top; w != 3264 || h != 1774 {
+		t.Errorf("a first window is %dx%d, not 85 %% of 3840x2088", w, h)
+	}
+	if first.Left != 288 || first.Top != 157 || first.Maximized {
+		t.Errorf("a first window is not centred: %+v", first)
+	}
+
+	onSmall := placement{Left: -1800, Top: 100, Right: -1000, Bottom: 700}
+	if got := fitPlacement(onSmall, screens, big); got != onSmall {
+		t.Errorf("a place on the second screen: %+v", got)
+	}
+	// 600x500 pixels is below the minimum at 150 % (720x540), not at 100 %.
+	cramped := placement{Left: 100, Top: 100, Right: 700, Bottom: 600, Maximized: true}
+	got := fitPlacement(cramped, screens, big)
+	if got == cramped || !got.Maximized || got.Right-got.Left != 3264 {
+		t.Errorf("a place below the screen's scaled minimum: %+v", got)
+	}
+	if got := fitPlacement(cramped, []screen{{Right: 1920, Bottom: 1040, DPI: 96}}, big); got != cramped {
+		t.Errorf("the same place at 100 %%: %+v", got)
+	}
+	gone := placement{Left: 4000, Top: 100, Right: 5200, Bottom: 900}
+	if got := fitPlacement(gone, screens, small); got == gone || got.Left < small.Left || got.Right > small.Right {
+		t.Errorf("a place on a screen that is gone: %+v", got)
+	}
+	// Only a sliver of the title bar on a screen, or the title bar above it: not reachable.
+	for _, p := range []placement{
+		{Left: 3800, Top: 100, Right: 5000, Bottom: 900},
+		{Left: 100, Top: -800, Right: 1300, Bottom: 10},
+		{Left: 100, Top: 2080, Right: 1300, Bottom: 2900},
+	} {
+		if got := fitPlacement(p, screens, big); got == p {
+			t.Errorf("%+v was restored", p)
+		}
+	}
+	// A screen smaller than the minimum gets the minimum, not less.
+	tiny := screen{Right: 400, Bottom: 300, DPI: 96}
+	if got := fitPlacement(placement{}, nil, tiny); got.Right-got.Left != 480 || got.Bottom-got.Top != 360 || got.Top != 0 {
+		t.Errorf("on a tiny screen: %+v", got)
+	}
+	if w, h := minWindowSize(192); w != 960 || h != 720 {
+		t.Errorf("the minimum at 200 %%: %dx%d", w, h)
+	}
+	if w, h := minWindowSize(0); w != minWindowWidth || h != minWindowHeight {
+		t.Errorf("the minimum without a DPI: %dx%d", w, h)
+	}
+}
+
 func TestPlacementFile(t *testing.T) {
 	dir := t.TempDir()
 	if got := loadPlacement(dir); got != (placement{}) {

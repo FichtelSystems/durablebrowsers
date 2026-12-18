@@ -24,6 +24,7 @@ var (
 	procTranslateMessage    = user32.NewProc("TranslateMessage")
 	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
 	procLoadImageW          = user32.NewProc("LoadImageW")
 	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")

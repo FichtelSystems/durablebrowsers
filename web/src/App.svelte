@@ -1,61 +1,41 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import Activity from './components/Activity.svelte';
-  import Badge from './components/Badge.svelte';
+  import BrowsersCard from './components/BrowsersCard.svelte';
   import Connect from './components/Connect.svelte';
   import Keys from './components/Keys.svelte';
   import { appKeys } from './lib/keys';
   import Empty from './components/Empty.svelte';
   import Icon from './components/Icon.svelte';
   import Mark from './components/Mark.svelte';
-  import Meter from './components/Meter.svelte';
   import NeedsYouView from './components/NeedsYou.svelte';
   import Page from './components/Page.svelte';
+  import PageHead from './components/PageHead.svelte';
   import Palette from './components/Palette.svelte';
-  import Panes from './components/Panes.svelte';
+  import Filmstrip from './components/Filmstrip.svelte';
+  import LiveGrid from './components/LiveGrid.svelte';
+  import Pane from './components/Pane.svelte';
   import Profiles from './components/Profiles.svelte';
+  import ProjectChips from './components/ProjectChips.svelte';
+  import ProjectHead from './components/ProjectHead.svelte';
   import Replays from './components/Replays.svelte';
   import Workflows from './components/Workflows.svelte';
   import Sites from './components/Sites.svelte';
   import Projects from './components/Projects.svelte';
   import Spinner from './components/Spinner.svelte';
-  import StateDot from './components/StateDot.svelte';
-  import Strip from './components/Strip.svelte';
   import Tabs from './components/Tabs.svelte';
+  import TopBar from './components/TopBar.svelte';
   import WorkspacesView from './components/Workspaces.svelte';
-  import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte';
   import { applyTheme, asTheme } from './components/theme';
-  import { sizeText } from './lib/profiles';
-  import Sessions from './components/Sessions.svelte';
   import SettingsView from './components/Settings.svelte';
   import { ApiError, signIn, type Client } from './lib/client';
   import type { Command } from './lib/palette';
-  import {
-    arrive,
-    choiceOf,
-    clearPane,
-    defaultLayout,
-    focusPane,
-    isTyping,
-    keyAction,
-    layoutKinds,
-    layoutNames,
-    leave,
-    paneOf,
-    paneCount,
-    parseLayout,
-    sessionLabel,
-    show,
-    shownPanes,
-    stripOrder,
-    withChoice,
-    type Layout,
-    type LayoutChoice,
-  } from './lib/shell';
+  import { chips, groupKey, groupSessions, type Group } from './lib/projects';
+  import { isTyping, keyAction, liveMembers, needsBySession, sessionLabel } from './lib/shell';
   import { needsCount, noNeeds } from './lib/needs';
   import { covered, SessionLists, type Listed } from './lib/state';
   import type { PagePatch, PageSettings, Session, State, Tool } from './lib/types';
-  import { ALL, entryOf, openSessions, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, shortUrl, tabOf, type Place, type Route } from './lib/view';
+  import { ALL, ofOneWorkspace, openSessions, parseRoute, pickWorkspace, placeOf, places, routeHash, sessionsOf, shortUrl, tabOf, type Route } from './lib/view';
   import NewSessionIn from './components/NewSessionIn.svelte';
 
   let { client }: { client: Client } = $props();
@@ -65,15 +45,17 @@
   let lost = $state(false);
   let restarted = $state(false);
   let route = $state<Route>(parseRoute(location.hash));
-  let chosen = $state(''); // a workspace's id, or ALL
-  let lastOne = $state(''); // the last workspace chosen on its own: what a view of one workspace shows on All
+  // The workspace the views of one workspace (most of Setup and Library) show. Live shows every workspace.
+  let chosen = $state('');
   let asking = $state(false);
-  let askAt = 0;
   let now = $state(Date.now());
   let adding = $state(false);
   let error = $state('');
   let light = $state(false);
-  let layouts = $state<Record<string, Layout>>({});
+  // Where the grid was scrolled to, for the way back from an enlarged session.
+  const grid = { top: 0 };
+  // The project chosen on Live, kept while a session of it is enlarged.
+  let lastProject = $state('');
   let tools = $state<Tool[]>([]);
   let palette = $state(false);
   let opening = $state(false);
@@ -90,35 +72,66 @@
   $effect(() => applyTheme(document.documentElement, light ? 'light' : 'dark'));
 
   const needs = $derived(data?.needsYou ?? noNeeds);
-  const all = $derived(chosen === ALL && !!data?.workspaces.length);
-  const workspaceId = $derived(data ? pickWorkspace(data, all ? lastOne : chosen) : '');
+  const workspaceId = $derived(data ? pickWorkspace(data, chosen) : '');
   const workspace = $derived(data?.workspaces.find((w) => w.id === workspaceId));
-  // On All the panes are their own: their layout is kept under ALL, and they hold every workspace's sessions.
-  const paneKey = $derived(all ? ALL : workspaceId);
+  const multi = $derived((data?.workspaces.length ?? 0) > 1);
   const oneList = $derived(`ws:${workspaceId}`);
-  const listName = $derived(all ? ALL : oneList);
   const rowsOf = (name: string): Session[] =>
     !data ? [] : covered(data, name) || !listed[name] ? (name === ALL ? openSessions(data) : sessionsOf(data, name.slice(3))) : listed[name].rows;
   const oneSessions = $derived(rowsOf(oneList));
-  const sessions = $derived(all ? rowsOf(ALL) : oneSessions);
+  const sessions = $derived(rowsOf(ALL));
   const names = $derived(new Map((data?.workspaces ?? []).map((w) => [w.id, w.name])));
-  const wsName = (s: Session) => (all ? (names.get(s.workspaceId) ?? '') : '');
   const failedList = $derived(!data || covered(data, 'failed') ? undefined : listed['failed']?.rows);
-  const strip = $derived(stripOrder(sessions));
-  const layout = $derived(layouts[paneKey] ?? defaultLayout(strip.map((s) => s.id)));
-  // The views of one workspace by nature; on All they show the last workspace chosen, and say so.
-  const ofOne = $derived(all && !['sessions', 'overview', 'needs', 'session', 'workspaces'].includes(route.view));
-  const panes = $derived(shownPanes(layout, sessions));
-  const shownIds = $derived(new Set(panes.filter((s) => s !== null).map((s) => s.id)));
-  const focused = $derived(panes[layout.focus] ?? null);
-  const candidates = $derived(strip.filter((s) => !shownIds.has(s.id)));
-  const place = $derived(placeOf(route));
-  const last = $state<Partial<Record<Place, Route>>>({});
-  const entry = (p: Place) => routeHash(entryOf(p, route, last));
-  $effect(() => {
-    last[placeOf(route)] = route;
+  const asks = $derived(needsBySession(needs));
+
+  // The projects: every group of the open sessions, and the chips of those with something running.
+  const groups = $derived(groupSessions(sessions, data?.workspaces ?? [], asks));
+  // The order chips were first seen in, and every group seen, for as long as the page is open.
+  const seen = new Map<string, number>();
+  const known = new Map<string, Group>();
+  let fetched = $state<Record<string, Group>>({});
+  const projectKey = $derived(route.view === 'live' ? (route.project ?? '') : route.view === 'session' ? lastProject : '');
+  const chipList = $derived(chips(groups, projectKey, seen));
+  const chosenGroup = $derived.by((): Group | undefined => {
+    if (!projectKey) return undefined;
+    const g = groups.get(projectKey) ?? known.get(projectKey) ?? fetched[projectKey];
+    if (g) return g.running || groups.has(projectKey) ? g : { ...g, running: 0, waiting: 0 };
+    return { key: projectKey, kind: projectKey.startsWith('pj_') ? 'project' : 'client', name: 'this project', qualifier: '', workspaceId: '', workspaceName: '', project: null, running: 0, waiting: 0, since: 0 };
   });
-  const tabTitles: Partial<Record<string, string>> = { sessions: 'The sessions in panes (O)', overview: 'Every session as a tile (O)', needs: 'What waits for you, in every workspace' };
+  const inProject = $derived(projectKey ? (s: Session) => groupKey(s) === projectKey : () => true);
+  const running = $derived(sessions.filter((s) => s.state === 'live' || s.state === 'starting').length);
+  const members = $derived(liveMembers(projectKey ? sessions.filter(inProject) : sessions));
+  const wsName = (s: Session) => (multi && !projectKey ? (names.get(s.workspaceId) ?? '') : '');
+  const groupOf = (s: Session) => (projectKey ? undefined : groups.get(groupKey(s)));
+
+  $effect(() => {
+    for (const g of groups.values()) known.set(g.key, g);
+  });
+
+  /* A project named by an address but with nothing open: its name is asked for once. */
+  $effect(() => {
+    const key = projectKey;
+    if (status !== 'ready' || !key.startsWith('pj_') || groups.has(key) || known.has(key) || fetched[key]) return;
+    client.project(key).then(
+      (d) => {
+        const p = d.project;
+        fetched[key] = { key, kind: 'project', name: p.name, qualifier: '', workspaceId: p.workspace, workspaceName: names.get(p.workspace) ?? '', project: p, running: 0, waiting: 0, since: 0 };
+      },
+      () => {},
+    );
+  });
+
+  $effect(() => {
+    if (route.view === 'live') lastProject = route.project ?? '';
+  });
+
+  const findSession = (id: string): Session | undefined =>
+    data?.sessions.find((x) => x.id === id) ?? Object.values(listed).flatMap((l) => l.rows).find((x) => x.id === id);
+  // The session enlarged, when the route names one that is open.
+  const focused = $derived(route.view === 'session' ? (findSession(route.id) ?? null) : null);
+  const place = $derived(placeOf(route));
+  const ofOne = $derived(ofOneWorkspace(route));
+  const onLive = $derived(route.view === 'live' || route.view === 'session');
 
   /* The page's settings are kept by the daemon (the page's origin is new at every start). Best effort: a
      failed write leaves the page as it is now and is tried again by the next change. */
@@ -129,96 +142,23 @@
   function restore(p: PageSettings | undefined) {
     if (!p) return;
     light = asTheme(p.theme) === 'light';
-    if (typeof p.workspace === 'string') chosen = p.workspace;
-    if (chosen !== ALL) lastOne = chosen;
-    for (const [id, l] of Object.entries(p.layouts ?? {})) {
-      const parsed = parseLayout(JSON.stringify(l));
-      if (parsed) layouts[id] = parsed;
-    }
+    // An earlier page kept All workspaces here: Live shows every workspace now, the other views the first.
+    if (typeof p.workspace === 'string' && p.workspace !== ALL) chosen = p.workspace;
   }
-
-  /* A change of the layout is kept at once, so that it survives a reload and a start of the daemon. */
-  function update(l: Layout) {
-    updateIn(paneKey, l);
-  }
-
-  function updateIn(ws: string, l: Layout) {
-    if (!ws) return;
-    layouts[ws] = l;
-    remember({ layouts: { [ws]: l } });
-  }
-
-  const idsIn = (key: string): Set<string> =>
-    new Set((key === paneKey || !data ? sessions : key === ALL ? openSessions(data) : sessionsOf(data, key)).map((s) => s.id));
-
-  /* A session that starts goes into a free pane of its workspace on its own. What the page knew when it
-     came is no arrival, nor is an old session that comes back into the first page of the state. */
-  let known: Set<string> | null = null;
-  let since = 0;
-  $effect(() => {
-    if (status !== 'ready' || !data) return;
-    const all = [...data.sessions, ...Object.values(listed).flatMap((l) => l.rows)];
-    untrack(() => {
-      if (!known) {
-        known = new Set(all.map((s) => s.id));
-        since = Date.now();
-        return;
-      }
-      for (const s of all) {
-        if (known.has(s.id)) continue;
-        known.add(s.id);
-        if (s.state === 'closed' || s.createdAt < since - 5000) continue;
-        for (const key of [s.workspaceId, ALL]) {
-          const base = key === paneKey ? layout : layouts[key];
-          if (!base) continue;
-          const next = arrive(base, s.id, idsIn(key));
-          if (next !== base) updateIn(key, next);
-        }
-      }
-    });
-  });
-
-  /* On Auto a session that ends leaves its pane and the grid shrinks. */
-  let before = { ws: '', ids: new Set<string>() };
-  $effect(() => {
-    const ws = paneKey;
-    const ids = new Set(sessions.map((s) => s.id));
-    untrack(() => {
-      const ended = before.ws === ws && [...before.ids].some((id) => !ids.has(id));
-      before = { ws, ids };
-      if (status !== 'ready' || !ended || !layout.auto) return;
-      const next = leave(layout, ids);
-      if (next !== layout) update(next);
-    });
-  });
 
   $effect(() => {
     if (status !== 'ready' || !data) return;
-    if (workspaceId && !covered(data, listName)) lists.want(listName);
-    if (all && ofOne && workspaceId && !covered(data, oneList)) lists.want(oneList);
+    if (!covered(data, ALL)) lists.want(ALL);
+    if (ofOne && workspaceId && !covered(data, oneList)) lists.want(oneList);
     if (route.view === 'needs' && !covered(data, 'failed')) lists.want('failed');
   });
 
+  /* A session's log or replay is shown in its own workspace. */
   $effect(() => {
-    if (status === 'ready' && paneKey && !layouts[paneKey] && sessions.length > 0) update($state.snapshot(layout));
-  });
-
-  $effect(() => {
-    if (status !== 'ready' || !data || route.view !== 'session') return;
-    const id = route.id;
-    const s = data.sessions.find((x) => x.id === id) ?? Object.values(listed).flatMap((l) => l.rows).find((x) => x.id === id);
-    if (s && !all && s.workspaceId !== workspaceId) return choose(s.workspaceId, false);
-    update(show(layout, id));
-    go({ view: 'sessions' }, true);
-  });
-
-  /* On All, a session's log or replay is shown in its own workspace. */
-  $effect(() => {
-    if (!all || !data) return;
+    if (!data) return;
     const id = route.view === 'replays' || (route.view === 'activity' && route.scope === 'session') ? route.id : '';
-    if (!id) return;
-    const s = data.sessions.find((x) => x.id === id) ?? Object.values(listed).flatMap((l) => l.rows).find((x) => x.id === id);
-    if (s && s.workspaceId !== untrack(() => lastOne)) lastOne = s.workspaceId;
+    const s = id ? findSession(id) : undefined;
+    if (s && s.workspaceId !== chosen) chosen = s.workspaceId;
   });
 
   function go(r: Route, replace = false) {
@@ -228,25 +168,22 @@
     } else location.hash = routeHash(r);
   }
 
-  /* On All a new session asks which workspace it opens in. */
-  function newSession(at: number = layout.focus) {
+  /* A new session opens in the chosen project's workspace, or the only one; otherwise it asks where. */
+  const opensIn = $derived(!data ? '' : chosenGroup?.workspaceId || (multi ? '' : workspaceId));
+  function newSession() {
     if (!workspaceId || opening) return;
-    if (!all) return void openIn(workspaceId, at);
-    askAt = at;
+    if (opensIn) return void openIn(opensIn);
     asking = true;
   }
 
-  async function openIn(ws: string, at: number) {
+  /* One the owner opens is for the owner's hands: it opens enlarged. */
+  async function openIn(ws: string) {
     if (opening) return;
-    if (all) lastOne = ws;
     opening = true;
     error = '';
     try {
       const s = await client.openSession(ws, {});
-      const l = layout.auto ? arrive(layout, s.id, new Set([...idsIn(paneKey), s.id])) : layout;
-      const there = paneOf(l, s.id);
-      update(there >= 0 ? focusPane(l, there) : show(l, s.id, at));
-      if (route.view !== 'sessions') go({ view: 'sessions' });
+      go({ view: 'session', id: s.id });
     } catch (err) {
       error = err instanceof ApiError ? err.message : String(err);
     } finally {
@@ -263,81 +200,78 @@
     }
   }
 
-  function showSession(id: string, at?: number) {
-    update(show(layout, id, at));
-    if (route.view !== 'sessions') go({ view: 'sessions' });
+  async function wake(id: string) {
+    error = '';
+    try {
+      const res = await client.callTool(id, 'browser_tabs', { action: 'list' });
+      if (res.isError) error = res.text;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : String(err);
+    }
   }
+
+  const showSession = (id: string) => go({ view: 'session', id });
+  const backToGrid = () => go({ view: 'live', project: lastProject || undefined });
+  const showProject = (key: string) => go({ view: 'live', project: key || undefined });
 
   function onkeydown(e: KeyboardEvent) {
     if (status !== 'ready' || palette || asking || e.defaultPrevented || e.isComposing) return;
     const a = keyAction(e, isTyping(document.activeElement));
     if (!a) return;
+    if (a.type === 'back') {
+      if (route.view !== 'session') return;
+      e.preventDefault();
+      return backToGrid();
+    }
     e.preventDefault();
     if (a.type === 'palette') palette = true;
-    else if (a.type === 'overview') go({ view: route.view === 'overview' ? 'sessions' : 'overview' });
     else if (a.type === 'new') void newSession();
-    else if (a.type === 'focus') {
-      if (a.pane >= paneCount(layout.kind)) return;
-      update(focusPane(layout, a.pane));
-      if (route.view !== 'sessions') go({ view: 'sessions' });
-    }
+    else if (a.type === 'open' && members[a.index]) showSession(members[a.index].id);
   }
 
   const commands = $derived.by<Command[]>(() => {
     if (!data) return [];
+    const hint = (p: 'setup' | 'library', id: string) => `${places[p].label} · ${places[p].tabs.find((t) => t.id === id)?.hint ?? ''}`;
     const out: Command[] = [
-      { id: 'go:panes', group: 'Go', title: 'Panes', keys: route.view === 'overview' ? 'o' : undefined, run: () => go({ view: 'sessions' }) },
-      { id: 'go:overview', group: 'Go', title: 'Overview', hint: 'Panes · every session as a tile', keys: 'o', run: () => go({ view: 'overview' }) },
-      { id: 'go:activity', group: 'Go', title: 'Activity', hint: 'Panes · every call and step of this workspace', run: () => go({ view: 'activity', scope: 'workspace', id: '' }) },
-      { id: 'go:projects', group: 'Go', title: 'Projects', hint: 'Panes · the folders clients work in, with their sessions', run: () => go({ view: 'projects', id: '' }) },
-      { id: 'go:replays', group: 'Go', title: 'Replays', hint: 'Panes · what each session did, played back; export and import', run: () => go({ view: 'replays', id: '' }) },
-      { id: 'go:profiles', group: 'Go', title: 'Profiles', hint: 'Panes · logins kept between sessions; open one to sign in', run: () => go({ view: 'profiles' }) },
-      { id: 'go:needs', group: 'Go', title: 'Needs you', hint: 'Panes · hand-offs, failed sessions, limits reached', run: () => go({ view: 'needs' }) },
-      { id: 'go:workflows', group: 'Go', title: 'Workflows', hint: 'Workflows & Sites · steps saved per site from a replay, in versions', run: () => go({ view: 'workflows', id: '' }) },
-      { id: 'go:sites', group: 'Go', title: 'Sites', hint: 'Workflows & Sites · per website: workflows, saved replays, notes for agents, the profile to use', run: () => go({ view: 'sites', id: '' }) },
-      { id: 'go:workspaces', group: 'Go', title: 'Workspaces', hint: 'make, rename and delete workspaces', run: () => go({ view: 'workspaces' }) },
-      { id: 'go:keys', group: 'Go', title: 'Keys', hint: 'Workspaces · API keys of this workspace, and app keys', run: () => go({ view: 'keys' }) },
-      { id: 'go:connect', group: 'Go', title: 'Connect', hint: 'Workspaces · set up Claude Code, Cursor or another client', run: () => go({ view: 'connect' }) },
-      { id: 'go:settings', group: 'Go', title: 'Settings', hint: 'limits and retention of this workspace, and the daemon', run: () => go({ view: 'settings' }) },
+      { id: 'go:live', group: 'Go', title: 'Live', hint: 'every running session as a tile', keys: route.view === 'session' ? 'Esc' : undefined, run: backToGrid },
+      { id: 'go:needs', group: 'Go', title: 'Needs you', hint: 'hand-offs, failed sessions, limits reached', run: () => go({ view: 'needs' }) },
+      { id: 'go:connect', group: 'Go', title: 'Connect', hint: hint('setup', 'connect'), run: () => go({ view: 'connect' }) },
+      { id: 'go:keys', group: 'Go', title: 'Keys', hint: hint('setup', 'keys'), run: () => go({ view: 'keys' }) },
+      { id: 'go:profiles', group: 'Go', title: 'Profiles', hint: hint('setup', 'profiles'), run: () => go({ view: 'profiles' }) },
+      { id: 'go:workspaces', group: 'Go', title: 'Workspaces', hint: hint('setup', 'workspaces'), run: () => go({ view: 'workspaces' }) },
+      { id: 'go:browsers', group: 'Go', title: 'Browsers', hint: hint('setup', 'browsers'), run: () => go({ view: 'browsers' }) },
+      { id: 'go:settings', group: 'Go', title: 'Settings', hint: hint('setup', 'settings'), run: () => go({ view: 'settings' }) },
+      { id: 'go:workflows', group: 'Go', title: 'Workflows', hint: hint('library', 'workflows'), run: () => go({ view: 'workflows', id: '' }) },
+      { id: 'go:sites', group: 'Go', title: 'Sites', hint: hint('library', 'sites'), run: () => go({ view: 'sites', id: '' }) },
+      { id: 'go:replays', group: 'Go', title: 'Replays', hint: hint('library', 'replays'), run: () => go({ view: 'replays', id: '' }) },
+      { id: 'go:projects', group: 'Go', title: 'Projects', hint: hint('library', 'projects'), run: () => go({ view: 'projects', id: '' }) },
+      { id: 'go:activity', group: 'Go', title: 'Activity', hint: hint('library', 'activity'), run: () => go({ view: 'activity', scope: 'workspace', id: '' }) },
     ];
-    if (!all && data.workspaces.length) out.push({ id: 'ws:all', group: 'Workspace', title: 'Switch to All workspaces', hint: 'the sessions of every workspace', run: () => choose(ALL) });
+    if (projectKey) out.push({ id: 'project:all', group: 'Project', title: 'Show all projects', hint: 'every running session', run: () => showProject('') });
+    for (const g of chipList) {
+      if (g.key !== projectKey) out.push({ id: `project:${g.key}`, group: 'Project', title: `Show ${g.name}${g.qualifier ? ` (${g.qualifier})` : ''}`, hint: `${g.running} running${g.workspaceName ? ` · ${g.workspaceName}` : ''}`, run: () => showProject(g.key) });
+    }
+    // Live shows every workspace; a workspace chosen here is the one the views of one workspace show.
+    out.push({ id: 'ws:all', group: 'Workspace', title: 'All workspaces', hint: 'Live: the sessions of every workspace', run: () => showProject('') });
     for (const ws of data.workspaces) {
-      if (all || ws.id !== workspaceId) out.push({ id: `ws:${ws.id}`, group: 'Workspace', title: `Switch to ${ws.name}`, run: () => choose(ws.id) });
+      if (ws.id !== workspaceId) out.push({ id: `ws:${ws.id}`, group: 'Workspace', title: `Switch to ${ws.name}`, hint: 'in Setup and Library', run: () => choose(ws.id) });
     }
     out.push({ id: 'ws:new', group: 'Workspace', title: 'New workspace', run: newWorkspace });
-    out.push({ id: 'session:new', group: 'Session', title: 'New session in the focused pane', keys: 'n', run: () => void newSession() });
+    out.push({ id: 'session:new', group: 'Session', title: 'New session', hint: 'opens enlarged, for your hands', keys: 'n', run: () => void newSession() });
     if (focused) {
       const f = focused;
       if (f.profile && f.state === 'live') out.push({ id: 'session:sleep', group: 'Session', title: `Hibernate ${sessionLabel(f)}`, hint: f.id, run: () => void endSession(f.id, true) });
+      if (f.state === 'hibernated') out.push({ id: 'session:wake', group: 'Session', title: `Wake ${sessionLabel(f)}`, hint: f.id, run: () => void wake(f.id) });
       out.push({ id: 'session:activity', group: 'Session', title: `Activity of ${sessionLabel(f)}`, hint: f.id, run: () => go({ view: 'activity', scope: 'session', id: f.id }) });
       out.push({ id: 'session:replay', group: 'Session', title: `Replay of ${sessionLabel(f)}`, hint: f.id, run: () => go({ view: 'replays', id: f.id }) });
-      out.push({ id: 'session:close', group: 'Session', title: `Close ${sessionLabel(f)}`, hint: f.id, run: () => void endSession(f.id, false) });
-      out.push({ id: 'pane:clear', group: 'Pane', title: 'Empty the focused pane', hint: 'the session goes on', run: () => update(clearPane(layout, layout.focus)) });
+      out.push({ id: 'session:close', group: 'Session', title: `Close ${sessionLabel(f)}`, hint: f.id, run: () => void endSession(f.id, false).then(backToGrid) });
     }
-    for (let i = 0; i < paneCount(layout.kind); i++) {
-      const s = panes[i];
-      out.push({ id: `pane:${i}`, group: 'Pane', title: `Focus pane ${i + 1}`, hint: s ? sessionLabel(s) : 'empty', keys: String(i + 1), run: () => showPane(i) });
-    }
-    out.push({ id: 'layout:auto', group: 'Layout', title: 'Layout: Auto, a pane per session', hint: layout.auto ? 'in use' : undefined, run: () => setChoice('auto') });
-    for (const k of layoutKinds) {
-      out.push({ id: `layout:${k}`, group: 'Layout', title: `Layout: ${layoutNames[k]}`, hint: !layout.auto && k === layout.kind ? 'in use' : undefined, run: () => setChoice(k) });
-    }
-    for (const s of strip) {
-      out.push({ id: `show:${s.id}`, group: 'Session', title: `Show ${sessionLabel(s)}`, hint: `${s.id} · ${s.state}${s.url ? ' · ' + shortUrl(s.url) : ''}`, run: () => showSession(s.id) });
-    }
+    members.forEach((s, i) => {
+      out.push({ id: `show:${s.id}`, group: 'Session', title: `Show ${sessionLabel(s)}`, hint: `${s.id} · ${s.state}${s.url ? ' · ' + shortUrl(s.url) : ''}`, keys: i < 9 ? String(i + 1) : undefined, run: () => showSession(s.id) });
+    });
     out.push({ id: 'look:theme', group: 'Look', title: light ? 'Dark theme' : 'Light theme', run: () => setLight(!light) });
     return out;
   });
-
-  function showPane(i: number) {
-    update(focusPane(layout, i));
-    if (route.view !== 'sessions') go({ view: 'sessions' });
-  }
-
-  function setChoice(c: LayoutChoice) {
-    update(withChoice(layout, c));
-    if (route.view !== 'sessions') go({ view: 'sessions' });
-  }
 
   function newWorkspace() {
     adding = true;
@@ -390,17 +324,9 @@
     };
   });
 
-  /* A view that needs one workspace shows it: on All without leaving All. */
-  function seeIn(ws: string) {
-    if (all) lastOne = ws;
-    else choose(ws, false);
-  }
-
-  function choose(id: string, leave = true) {
+  function choose(id: string) {
     chosen = id;
-    if (id !== ALL) lastOne = id;
     remember({ workspace: id });
-    if (leave && route.view === 'session') go({ view: 'sessions' });
   }
 </script>
 
@@ -439,59 +365,7 @@
 {:else}
   {@const nc = needsCount(data, needs)}
   <div class="shell">
-    <nav class="rail" aria-label="durablebrowsers">
-      <div class="brand">
-        <Mark size={22} />
-        <span>durablebrowsers</span>
-      </div>
-
-      <button class="search" onclick={() => (palette = true)} title="Every command and every tool">
-        <Icon name="search" size={14} />
-        <span class="ellipsis">Search or run…</span>
-        <kbd>Ctrl K</kbd>
-      </button>
-
-      <WorkspaceSwitcher workspaces={data.workspaces} counts={data.counts.workspaces} current={all ? ALL : workspaceId} onchoose={(id) => choose(id)} onnew={newWorkspace} />
-      <a class="item" class:on={place === 'workspaces'} href={entry('workspaces')} title="Make, rename and delete workspaces; their keys and Connect">
-        <Icon name="layers" /><span class="ellipsis">Workspaces</span>
-      </a>
-
-      {#if workspace}
-        <div class="label caps"><span class="ellipsis" title="The workspace shown">{all ? 'All workspaces' : workspace.name}</span></div>
-        <a class="item" class:on={place === 'panes'} href={entry('panes')} title="Sessions, overview, activity, projects, replays, profiles, needs you">
-          <Icon name="panes" /><span class="ellipsis">Panes</span>
-          {#if nc}<Badge count={nc} tone="warn" title="{nc} waiting for you, in every workspace" />{/if}
-        </a>
-        <a class="item" class:on={place === 'library'} href={entry('library')}><Icon name="workflow" /><span class="ellipsis">Workflows & Sites</span></a>
-        <a class="item" class:on={place === 'settings'} href={entry('settings')}><Icon name="settings" /><span class="ellipsis">Settings</span></a>
-      {/if}
-
-      <div class="foot">
-        <div class="use">
-          <div class="use-line">
-            <span>Browsers</span>
-            <span class="mono">{data.limits.live} / {data.limits.maxLive}</span>
-          </div>
-          <Meter used={data.limits.live} of={data.limits.maxLive} label="Browsers running of the daemon's most" />
-        </div>
-        {#if data.limits.memory}
-          <div class="use">
-            <div class="use-line">
-              <span>Memory</span>
-              <span class="mono">{sizeText(data.limits.memory)}{data.limits.memoryBudget ? ` / ${sizeText(data.limits.memoryBudget)}` : ''}</span>
-            </div>
-            {#if data.limits.memoryBudget}<Meter used={data.limits.memory} of={data.limits.memoryBudget} label="Memory of the browsers of the budget" />{/if}
-          </div>
-        {/if}
-        <div class="daemon">
-          <StateDot state={lost ? 'starting' : 'live'} word={false} label={lost ? 'the daemon does not answer' : 'the daemon answers'} />
-          <span class="ellipsis">daemon {data.version}</span>
-          <button class="btn quiet icon sm" onclick={() => setLight(!light)} title={light ? 'Dark theme' : 'Light theme'} aria-label="Light theme" aria-pressed={light}>
-            <Icon name={light ? 'moon' : 'sun'} size={14} />
-          </button>
-        </div>
-      </div>
-    </nav>
+    <TopBar {route} waiting={nc} limits={data.limits} version={data.version} {lost} {light} ontheme={() => setLight(!light)} onpalette={() => (palette = true)} />
 
     <main>
       {#if lost}
@@ -504,24 +378,41 @@
           <button class="btn quiet icon sm" onclick={() => (error = '')} aria-label="Dismiss" title="Dismiss"><Icon name="x" size={14} /></button>
         </div>
       {/if}
-      {#if workspace && places[place].tabs.length > 1}
-        <Tabs
-          label={places[place].label}
-          current={tabOf(route)}
-          tabs={places[place].tabs.map((t) => ({ id: t.id, label: t.label, href: routeHash(t.route), title: tabTitles[t.id], count: t.id === 'needs' ? nc : 0 }))}
-        />
+      {#if onLive && workspace}
+        <ProjectChips groups={chipList} chosen={projectKey} {running}>
+          <button
+            class="btn sm new"
+            title={opensIn ? `Open a session yourself in ${names.get(opensIn) ?? 'its workspace'} (n)` : 'Open a session yourself: asks which workspace (n)'}
+            aria-label="New session"
+            data-asks={!opensIn}
+            disabled={opening}
+            onclick={() => void newSession()}
+          >
+            <Icon name="plus" size={14} />New session<kbd>N</kbd>
+          </button>
+        </ProjectChips>
       {/if}
-      {#if ofOne && workspace}
-        <div class="banner info" role="status">
-          <Icon name="layers" size={14} />
-          <span class="ellipsis">All workspaces is chosen; this view is of one workspace:</span>
-          <select class="field one" aria-label="The workspace this view shows" value={workspaceId} onchange={(e) => (lastOne = e.currentTarget.value)}>
-            {#each data.workspaces as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
-          </select>
-        </div>
+      {#if workspace && (place === 'setup' || place === 'library')}
+        <Tabs label={places[place].label} current={tabOf(route)} tabs={places[place].tabs.map((t) => ({ id: t.id, label: t.label, href: routeHash(t.route), title: t.hint }))}>
+          {#snippet end()}
+            {#if ofOne && multi}
+              <label class="wspick">
+                <span>Workspace</span>
+                <select class="field" aria-label="The workspace this view shows" value={workspaceId} onchange={(e) => choose(e.currentTarget.value)}>
+                  {#each data?.workspaces ?? [] as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+                </select>
+              </label>
+            {/if}
+          {/snippet}
+        </Tabs>
       {/if}
       {#if route.view === 'workspaces'}
         <WorkspacesView {client} workspaces={data.workspaces} counts={data.counts.workspaces} keys={data.keys} current={workspaceId} {now} bind:adding onchoose={(id) => choose(id)} />
+      {:else if route.view === 'browsers'}
+        <Page>
+          <PageHead title="Browsers" sub="The Chrome the daemon runs, and the Chrome for Testing builds a profile can pin" />
+          <BrowsersCard {client} />
+        </Page>
       {:else if !workspace}
         <Page>
           <Empty icon="layers" title="No workspace yet">
@@ -532,15 +423,7 @@
           </Empty>
         </Page>
       {:else if route.view === 'needs'}
-        <NeedsYouView
-          {client}
-          snapshot={data}
-          {failedList}
-          {needs}
-          {now}
-          onshow={(id, ws) => (seeIn(ws), go({ view: 'session', id }))}
-          onsettings={(id) => (seeIn(id), go({ view: 'settings' }))}
-        />
+        <NeedsYouView {client} snapshot={data} {failedList} {needs} {now} onshow={(id) => go({ view: 'session', id })} onsettings={(id) => (choose(id), go({ view: 'settings' }))} />
       {:else if route.view === 'activity'}
         <Activity {client} {workspace} snapshot={data} kind={route.scope} id={route.scope === 'workspace' ? workspaceId : route.id} />
       {:else if route.view === 'settings'}
@@ -554,48 +437,58 @@
       {:else if route.view === 'sites'}
         <Sites {client} {workspace} {now} id={route.id} onopen={(id) => go({ view: 'sites', id })} />
       {:else if route.view === 'projects'}
-        <Projects {client} {workspace} {now} id={route.id} onopen={(id) => go({ view: 'projects', id })} />
+        <Projects {client} {workspace} {now} id={route.id} onopen={(id) => go({ view: 'projects', id })} onworkspace={(ws) => (chosen = ws)} />
       {:else if route.view === 'connect'}
         <Connect {client} {workspace} workspaces={data.workspaces} />
       {:else if route.view === 'keys'}
         <Keys {client} {workspace} keys={data.keys.filter((k) => k.workspaceId === workspaceId)} appKeys={appKeys(data)} workspaces={data.workspaces} {now} />
-      {:else}
-        <Strip
-          sessions={strip}
-          shown={shownIds}
-          focused={focused?.id ?? null}
-          choice={choiceOf(layout)}
-          overview={route.view === 'overview'}
-          busy={opening}
-          {wsName}
-          newTitle={all ? 'A new session in the focused pane: asks which workspace (n)' : undefined}
-          onshow={(id) => showSession(id)}
-          onnew={() => void newSession()}
-          onchoice={setChoice}
-        />
-        {#if route.view === 'overview'}
-          <Sessions {client} {workspace} {sessions} limits={data.limits} {now} every={all ? data.workspaces : null} {wsName} />
+      {:else if route.view === 'session'}
+        {#if focused}
+          {@const strip = members.some((s) => s.id === focused.id) ? members : liveMembers(sessions)}
+          <div class="focus">
+            {#key focused.id}
+              <Pane {client} session={focused} keys={data.keys} {now} wsName={(s) => (multi ? (names.get(s.workspaceId) ?? '') : '')} onback={backToGrid} onclosed={backToGrid} />
+            {/key}
+            {#if strip.length > 1 || (strip.length === 1 && strip[0].id !== focused.id)}
+              <Filmstrip {client} sessions={strip} current={focused.id} {asks} />
+            {/if}
+          </div>
+        {:else if !covered(data, ALL) && !listed[ALL]}
+          <div class="center"><Spinner label="Reading the sessions" /></div>
         {:else}
-          <Panes
-            {client}
-            kind={layout.kind}
-            {panes}
-            focus={layout.focus}
-            {candidates}
-            keys={data.keys}
-            {now}
-            {wsName}
-            onfocus={(i) => layout.focus !== i && update(focusPane(layout, i))}
-            onshow={(id, at) => showSession(id, at)}
-            onclear={(i) => update(clearPane(layout, i))}
-            onnew={(at) => void newSession(at)}
-          />
+          <Page>
+            <Empty icon="browser" title="This session is not open">
+              It was closed, or it is not in the workspaces shown.
+              {#snippet actions()}
+                <button class="btn" onclick={backToGrid}><Icon name="prev" size={14} />Back to Live</button>
+              {/snippet}
+            </Empty>
+          </Page>
         {/if}
+      {:else}
+        {#if chosenGroup}<ProjectHead group={chosenGroup} />{/if}
+        <LiveGrid
+          {client}
+          {sessions}
+          filter={inProject}
+          scope={chosenGroup?.name ?? ''}
+          {needs}
+          {now}
+          busy={opening}
+          setUp={data.keys.length > 0}
+          {wsName}
+          {groupOf}
+          top={grid.top}
+          onscrolled={(t) => (grid.top = t)}
+          onproject={showProject}
+          onnew={() => void newSession()}
+          onwake={(id) => void wake(id)}
+        />
       {/if}
     </main>
   </div>
   <Palette bind:open={palette} {commands} {tools} target={focused} {client} />
-  <NewSessionIn bind:open={asking} workspaces={data.workspaces} initial={workspaceId} onpick={(ws) => void openIn(ws, askAt)} />
+  <NewSessionIn bind:open={asking} workspaces={data.workspaces} initial={workspaceId} onpick={(ws) => void openIn(ws)} />
 {/if}
 
 <svelte:window {onkeydown} />
@@ -665,135 +558,8 @@
 
   .shell {
     display: grid;
-    grid-template-columns: var(--rail-w) 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
-  }
-
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-height: 0;
-    padding: 12px 10px 10px;
-    border-right: 1px solid var(--border);
-    background: var(--rail);
-    overflow: auto;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 0 6px 12px;
-    font-size: 14px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-  }
-
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 32px;
-    margin-bottom: 6px;
-    padding: 0 6px 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-3);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .search:hover {
-    border-color: var(--border-strong);
-    color: var(--text-2);
-  }
-
-  .search .ellipsis {
-    flex: 1;
-  }
-
-  .label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 26px;
-    padding: 12px 4px 4px 8px;
-  }
-
-  .item {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 9px;
-    height: 30px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--text-2);
-    font: inherit;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .item:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-
-  .item.on {
-    background: var(--surface-3);
-    color: var(--text);
-    font-weight: 500;
-  }
-
-  .item .ellipsis {
-    flex: 1;
-  }
-
-  .foot {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: auto;
-    padding: 14px 8px 0;
-  }
-
-  .use {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .use-line {
-    display: flex;
-    justify-content: space-between;
-    color: var(--text-3);
-    font-size: 11px;
-  }
-
-  .use-line .mono {
-    color: var(--text-2);
-    font-size: 11px;
-  }
-
-  .daemon {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 -4px 0 0;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
-    color: var(--text-3);
-    font-size: 11px;
-  }
-
-  .daemon .ellipsis {
-    flex: 1;
   }
 
   main {
@@ -821,22 +587,38 @@
     color: var(--starting);
   }
 
-  .banner.info {
-    background: var(--surface);
-    color: var(--text-2);
-  }
-
-  .banner.info .ellipsis {
-    flex: 0 1 auto;
-  }
-
-  .banner .one {
-    width: auto;
-    height: 26px;
-  }
-
   .banner.bad {
     background: color-mix(in srgb, var(--failed) 10%, var(--surface));
     color: var(--failed);
+  }
+
+  .new kbd {
+    height: 16px;
+    margin: 0 -2px 0 4px;
+    font-size: 10px;
+  }
+
+  .wspick {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .wspick select {
+    width: auto;
+    max-width: 200px;
+    height: 26px;
+  }
+
+  .focus {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .focus > :global(.pane) {
+    flex: 1;
+    margin: 10px 12px;
   }
 </style>

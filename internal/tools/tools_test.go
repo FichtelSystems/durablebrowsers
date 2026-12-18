@@ -234,8 +234,8 @@ func TestToolListIsSmall(t *testing.T) {
 		}
 		t.Logf("%s (%s): %d characters, about %d tokens", tool.Name, set, n, n/4)
 	}
-	if chars >= 4*2000 { // under 2000 tokens, as the bench and the plan say
-		t.Errorf("the core tool list is %d characters, about %d tokens: the budget is under 2000", chars, chars/4)
+	if chars >= 4*2600 { // under 2600 tokens, as the bench and the plan say
+		t.Errorf("the core tool list is %d characters, about %d tokens: the budget is under 2600", chars, chars/4)
 	}
 	t.Logf("the core tool list: %d characters, about %d tokens; the full set adds about %d", chars, chars/4, (all-chars)/4)
 }
@@ -269,11 +269,17 @@ func TestSets(t *testing.T) {
 			t.Errorf("ParseSet(%s) = %q, want an error", raw, got)
 		}
 	}
-	list := "browser_open,browser_hover"
-	if names := of(base, list); len(names) != 2 || names[0].Name != "browser_open" || names[1].Name != "browser_hover" {
+	// What a UI review needs first is in core.
+	for _, name := range []string{"browser_hover", "browser_scroll", "browser_viewport"} {
+		if !slices.ContainsFunc(core, func(t Tool) bool { return t.Name == name }) {
+			t.Errorf("%s is not in core", name)
+		}
+	}
+	list := "browser_open,browser_drag"
+	if names := of(base, list); len(names) != 2 || names[0].Name != "browser_open" || names[1].Name != "browser_drag" {
 		t.Errorf("of(%q) = %v", list, names)
 	}
-	if got := Beyond(list, SetCore); !slices.Equal(got, []string{"browser_hover"}) {
+	if got := Beyond(list, SetCore); !slices.Equal(got, []string{"browser_drag"}) {
 		t.Errorf("Beyond(%q, core) = %v", list, got)
 	}
 	if got := Beyond(SetCore, SetFull); len(got) != 0 {
@@ -283,8 +289,8 @@ func TestSets(t *testing.T) {
 		{SetCore, SetFull, SetCore},
 		{SetFull, list, list},
 		{list, SetCore, "browser_open"},
-		{"browser_hover", SetCore, none},
-		{SetCore, "browser_hover,browser_find", "browser_find"},
+		{"browser_drag", SetCore, none},
+		{SetCore, "browser_drag,browser_find", "browser_find"},
 	} {
 		if got := shared(c[0], c[1]); got != c[2] {
 			t.Errorf("shared(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
@@ -293,7 +299,7 @@ func TestSets(t *testing.T) {
 	if got := of(base, none); len(got) != 0 {
 		t.Errorf("the empty set holds %d tools", len(got))
 	}
-	if got := SetJSON(list); !slices.Equal(got.([]string), []string{"browser_open", "browser_hover"}) {
+	if got := SetJSON(list); !slices.Equal(got.([]string), []string{"browser_open", "browser_drag"}) {
 		t.Errorf("SetJSON(%q) = %v", list, got)
 	}
 }

@@ -5,7 +5,7 @@ distro, each with a key of its own.
 
 ## The app's Connect view
 
-**Connect**, a tab of **Workspaces** in the app's rail (beside Keys), has one flow per place a client
+**Connect**, under **Setup** in the app's menu (the button at the top right, beside Keys), has one flow per place a client
 runs; only the one you pick is shown:
 
 - **Claude Code on this PC**: a card for Windows and one for each WSL distro, with what was found
@@ -89,7 +89,11 @@ durablebrowsers connect remove [--wsl Ubuntu]
 ```
 
 `check` runs the line Claude Code has (whoever wrote it) and says how many tools answered, and how
-fast. A line that sets a variable whose name is not letters, digits and `_` is not run. In a distro no
+fast. When the line is there but the skill is not (a line added by hand, or `--no-skill`), it says so:
+`Claude Code there has the line but not the durablebrowsers skill: its agents are not told how the
+tools work or what the full set adds.`, then how to install it: `durablebrowsers connect claude
+[--wsl Ubuntu]` sets the line up again with the skill and a new key (give `--tools` and `--workspace`
+as the old key had). `durablebrowsers doctor` says the same for every Claude Code it finds. A line that sets a variable whose name is not letters, digits and `_` is not run. In a distro no
 value of the line goes on a command line: `wsl.exe` hands them over from its own environment.
 `remove` takes the line out of Claude Code when it is this daemon's (one it did not write stays),
 revokes the key at once, deletes the key file and the skill durablebrowsers wrote. When Claude Code's

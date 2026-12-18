@@ -83,6 +83,7 @@ export function pickable(rs: ReplayStep): Pickable {
   if (rs.failed) return no('it failed');
   if (TOOLS[rs.tool].locator === 'needed' && !rs.elements.some((e) => e.locator)) return no('its element was not found again');
   if (rs.tool === 'browser_select' && replayArg(rs.args, 'values').startsWith(`${MASKED}(`)) return no('it chose several options: a workflow takes one');
+  if (replayArg(rs.args, 'x') || replayArg(rs.args, 'y')) return no('it acted at a point in its element: a workflow acts on the middle');
   let needsValue = false;
   if (rs.tool === 'browser_type' || rs.tool === 'browser_fill' || rs.tool === 'browser_select') needsValue = true;
   if (rs.tool === 'browser_press') needsValue = replayArg(rs.args, 'key') === MASKED || replayArg(rs.args, 'key') === '';

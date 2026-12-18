@@ -7,9 +7,9 @@ browser for weeks, whatever Chrome's own updates do. Microsoft Edge is never use
 
 ## See what runs where
 
-- In the page: Settings, **Browsers** lists the installed Chrome with its version and every build with
+- In the page: **Browsers** (under Setup in the menu, `#/browsers`) lists the installed Chrome with its version and every build with
   its size, the profiles pinned to it and the sessions that run on it now. Profiles has a column
-  **Runs on**. A session's tile and its pane name the browser it runs on and its version, with
+  **Runs on**. An enlarged session names the browser it runs on and its version, with
   `· pinned` for a build its profile pins.
 - In a terminal:
 
@@ -29,7 +29,7 @@ durablebrowsers browsers install 157.0.8103.78
 durablebrowsers browsers install beta       also dev and canary
 ```
 
-Or Settings, Browsers, "Install a build". The daemon downloads the build from Google's Chrome for Testing
+Or Browsers in the page, "Install a build". The daemon downloads the build from Google's Chrome for Testing
 (`googlechromelabs.github.io/chrome-for-testing` for the list, `storage.googleapis.com` for the file:
 about 200 MB, a minute or a few) into `browsers\<version>\` of the data folder; it takes about 500 MB
 there. The download is checked (its length and the MD5 Google sends) and unpacked into a folder of its own
@@ -70,7 +70,7 @@ says `the profile runs on Chrome for Testing 157.0.8103.78, which is not install
 durablebrowsers browsers rm 157.0.8103.78
 ```
 
-Or "Remove" in Settings, Browsers. A build that a profile is pinned to (also one in the trash) or that a
+Or "Remove" in Browsers in the page. A build that a profile is pinned to (also one in the trash) or that a
 browser runs on is kept, and the message names them: pin them to another browser, or let the session
 sleep, first.
 
@@ -91,8 +91,8 @@ answer; durablebrowsers tries again on its own, which only takes a little longer
 Once the new version is in place, each session's next call replaces its browser with one on the new
 version and loads its page again, as after a sleep (durablebrowsers looks at most once a minute). Its log
 says `recycled: a newer browser is installed (159.0…, it ran 158.0…)`. A session with a profile keeps its
-logins; a session without one keeps its cookies but not its other site data. The tile and the pane then
-show the new version.
+logins; a session without one keeps its cookies but not its other site data. The enlarged session then
+shows the new version.
 
 A profile pinned to a Chrome for Testing build is never touched by an update of the installed Chrome.
 

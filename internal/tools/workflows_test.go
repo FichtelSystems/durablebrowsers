@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,6 +111,7 @@ func TestWorkflowFromReplayRefuses(t *testing.T) {
 		{N: 7, Tool: "browser_press", Args: "key=••••", URLBefore: "https://a.test/"},
 		{N: 8, Tool: "browser_fill", Args: "fields=••••", Elements: loc[:len(loc)-1] + "," + loc[1:], URLBefore: "https://a.test/"},
 		{N: 9, Tool: "browser_type", Args: "ref=e1 submit=true text=••••", Elements: loc, URLBefore: "https://a.test/", URLAfter: "https://a.test/search/x"},
+		{N: 10, Tool: "browser_click", Args: "ref=e1 x=•••• y=••••", Elements: loc, URLBefore: "https://a.test/"},
 	}
 	for _, c := range []struct {
 		pick WorkflowPick
@@ -122,6 +124,7 @@ func TestWorkflowFromReplayRefuses(t *testing.T) {
 		{WorkflowPick{Step: 7}, "mark it as a parameter"},
 		{WorkflowPick{Step: 8, Value: "x"}, "pick each by its field"},
 		{WorkflowPick{Step: 5, Field: 1}, "only a step of browser_fill"},
+		{WorkflowPick{Step: 10}, "at a point in its element"},
 	} {
 		if _, _, _, err := WorkflowFromReplay(steps, []WorkflowPick{c.pick}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: %v, want %q", c.pick, err, c.want)
@@ -145,6 +148,19 @@ func TestWorkflowFromReplayRefuses(t *testing.T) {
 	}
 	if _, flow, _, err := WorkflowFromReplay(steps, []WorkflowPick{{Step: 9, Param: "q"}}); err != nil || flow[0].Expect != nil {
 		t.Errorf("a typed step with a parameter: %+v %v", flow, err)
+	}
+}
+
+// A save leaves out a click at a point, as it does a step a workflow does not take, and says so.
+func TestSaveLeavesOutAClickAtAPoint(t *testing.T) {
+	steps := []store.Step{
+		{N: 1, Tool: "browser_navigate", Args: "url=https://a.test"},
+		{N: 2, Tool: "browser_click", Args: "ref=e1 x=•••• y=••••"},
+		{N: 3, Tool: "browser_click", Args: "ref=e2"},
+	}
+	picks, left, _ := lastSteps(steps, nil)
+	if len(picks) != 2 || picks[0].Step != 1 || picks[1].Step != 3 || !slices.Equal(left, []string{"click at a point (1)"}) {
+		t.Errorf("picks %+v, left %q", picks, left)
 	}
 }
 

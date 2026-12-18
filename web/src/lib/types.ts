@@ -327,14 +327,12 @@ export interface DaemonInfo {
 export interface PageSettings {
   theme?: 'dark' | 'light';
   workspace?: string;
-  layouts?: Record<string, unknown>;
 }
 
 /* A merge patch of it: null puts a member back. */
 export interface PagePatch {
   theme?: 'dark' | 'light' | null;
   workspace?: string | null;
-  layouts?: Record<string, unknown>;
 }
 
 

@@ -73,14 +73,17 @@ func TestCoreKeyCannotCallFullTools(t *testing.T) {
 	}
 	cs := d.agent(secret, "worker-1")
 	core := names(t, cs)
-	if slices.Contains(core, "browser_hover") || slices.Contains(core, "browser_viewport") || !slices.Contains(core, "browser_navigate") {
+	if slices.Contains(core, "browser_select") || slices.Contains(core, "browser_evaluate") || !slices.Contains(core, "browser_navigate") || !slices.Contains(core, "browser_hover") {
 		t.Errorf("core offers %v", core)
+	}
+	if ins := cs.InitializeResult().Instructions; !strings.Contains(ins, "Your key has the core tools") || !strings.Contains(ins, " select,") {
+		t.Errorf("a core key is not told what full adds: %q", ins)
 	}
 	if rest := d.restNames(secret); !slices.Equal(sorted(rest), core) {
 		t.Errorf("REST lists %v, MCP %v", rest, core)
 	}
 	all := d.restNames(d.owner.Token())
-	if !slices.Contains(all, "browser_hover") || len(all) <= len(core) {
+	if !slices.Contains(all, "browser_select") || len(all) <= len(core) {
 		t.Errorf("the owner has %v", all)
 	}
 	if l := d.login(); !slices.Equal(d.restNames(l.Value), all) {
@@ -90,19 +93,19 @@ func TestCoreKeyCannotCallFullTools(t *testing.T) {
 	id := sessionOf(t, tool(t, cs, false, "browser_navigate", map[string]any{"url": "shop.test/start"}))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_hover", Arguments: map[string]any{"ref": "e2"}}); err == nil && !res.IsError {
-		t.Error("a core key hovered over MCP")
+	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_select", Arguments: map[string]any{"ref": "e2", "values": []string{"a"}}}); err == nil && !res.IsError {
+		t.Error("a core key chose an option over MCP")
 	}
 	var refused struct {
 		Error struct{ Code, Message string }
 	}
-	if code := d.call("POST", "/api/v1/sessions/"+id+"/tools/browser_hover", secret, map[string]any{"ref": "e2"}, &refused); code != 403 ||
-		refused.Error.Code != "not_in_tool_set" || !strings.Contains(refused.Error.Message, "browser_hover") {
-		t.Errorf("a core key hovered over REST: %d %+v", code, refused)
+	if code := d.call("POST", "/api/v1/sessions/"+id+"/tools/browser_select", secret, map[string]any{"ref": "e2", "values": []string{"a"}}, &refused); code != 403 ||
+		refused.Error.Code != "not_in_tool_set" || !strings.Contains(refused.Error.Message, "browser_select") {
+		t.Errorf("a core key chose an option over REST: %d %+v", code, refused)
 	}
 	var res struct{ IsError bool }
-	if code := d.call("POST", "/api/v1/sessions/"+id+"/tools/browser_hover", d.owner.Token(), map[string]any{"ref": "e2"}, &res); code != 200 {
-		t.Errorf("the owner's hover: %d", code)
+	if code := d.call("POST", "/api/v1/sessions/"+id+"/tools/browser_select", d.owner.Token(), map[string]any{"ref": "e2", "values": []string{"a"}}, &res); code != 200 {
+		t.Errorf("the owner's choice: %d", code)
 	}
 
 	var changed keyOut

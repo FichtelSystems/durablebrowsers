@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +18,7 @@ const viewProblem = `((allowed) => {
   if (!main) return 'the page shows no shell: ' + document.body.innerText.slice(0, 200);
   const alert = [...document.querySelectorAll('[role=alert]')].find((e) => e.offsetParent !== null && !allowed.some((a) => e.innerText.includes(a)));
   if (alert) return 'an alert: ' + alert.innerText;
-  const view = [...main.children].filter((e) => !e.matches('nav.tabs, .banner'));
+  const view = [...main.children].filter((e) => !e.matches('nav.tabs, .banner, .projectbar, .projecthead'));
   if (!view.length) return 'no view';
   const text = view.map((e) => e.innerText).join('').trim();
   if (!text && !main.querySelector('canvas, img, svg')) return 'an empty view';
@@ -92,12 +91,18 @@ func (b *Browser) show(hash string) {
 // details are the routes of view.ts that name one thing: the walk opens the first link of each it finds.
 var details = regexp.MustCompile(`^#/(s|workflows|replays|sites|projects|activity/s|activity/p)/[^/]+$`)
 
-// Walk walks the signed-in page: every place of the rail, every tab of each, and the first link of every
-// route that names one thing. It fails the test on a view that is empty or shows an alert, and on anything
-// the page reported as wrong. It answers the hashes it showed.
+// Signed is what the page shows once it is signed in: the top bar.
+const Signed = `document.querySelector('.shell header.top')`
+
+// places are the links of the top bar and of its menu (Setup and Library): every place of the page.
+const places = "header.top nav.places a[href^='#/'], #menu a[href^='#/']"
+
+// Walk walks the signed-in page: every place of the top bar and its menu, every tab of each, the first
+// project chips, and the first link of every route that names one thing. It fails the test on a view that
+// is empty or shows an alert, and on anything the page reported as wrong. It answers the hashes it showed.
 func (b *Browser) Walk() []string {
 	b.t.Helper()
-	b.Wait(`document.querySelector('.shell nav.rail')`, 15*time.Second, "the page is signed in")
+	b.Wait(Signed, 15*time.Second, "the page is signed in")
 	b.Settle(3 * time.Second)
 	b.Check("the first view")
 	var shown []string
@@ -110,14 +115,22 @@ func (b *Browser) Walk() []string {
 		b.show(h)
 		shown = append(shown, h)
 	}
-	for _, place := range b.hrefs("nav.rail a.item") {
+	for _, place := range b.hrefs(places) {
 		b.show(place)
 		for _, tab := range append([]string{b.hash()}, b.hrefs("nav.tabs a.tab")...) {
 			visit(tab)
 		}
 	}
+	b.show("#/")
+	chips := b.hrefs("nav.projects a[href^='#/live/']")
+	for _, chip := range chips[:min(len(chips), 3)] {
+		visit(chip)
+		b.Wait(`document.querySelector('.projecthead')`, 5*time.Second, "the head of the project chosen")
+	}
 	kinds := map[string]bool{}
-	for _, h := range slices.Clone(shown) {
+	// A view of one thing is read for links too (an enlarged session links its log).
+	for i := 0; i < len(shown); i++ {
+		h := shown[i]
 		b.show(h)
 		for _, link := range b.hrefs("main a[href^='#/']") {
 			m := details.FindStringSubmatch(link)
@@ -129,57 +142,24 @@ func (b *Browser) Walk() []string {
 			b.show(h)
 		}
 	}
-	b.walkAll()
+	b.walkAsk()
 	return shown
 }
 
-// walkAll chooses All workspaces in the rail's switcher, when there is a workspace to choose it beside,
-// walks every place and tab again, and opens and cancels the question a new session asks there.
-func (b *Browser) walkAll() {
+// walkAsk opens and cancels the question which workspace a new session opens in, on a page with more than
+// one workspace and no project chosen (with one workspace a new session opens at once, so it is left be).
+func (b *Browser) walkAsk() {
 	b.t.Helper()
 	b.show("#/")
-	var has bool
-	b.Must(`!!document.querySelector('.switcher .current')`, &has)
-	if !has {
+	var asks bool
+	b.Must(`document.querySelector('button[aria-label="New session"]')?.dataset.asks === 'true'`, &asks)
+	if !asks {
 		return
 	}
-	var before string
-	b.Must(`document.querySelector('.switcher .current .name')?.innerText ?? ''`, &before)
-	b.Click(".switcher .current", "")
-	b.Wait(`document.querySelector('.switcher .menu')`, 5*time.Second, "the switcher's menu")
-	b.Must(`!!document.querySelector('.switcher .menu .every')`, &has)
-	if !has || before == "" {
-		b.Click(".switcher .current", "")
-		return
-	}
-	b.Click(".switcher .menu .every", "All workspaces")
-	b.Wait(`document.querySelector('.switcher .current')?.innerText.includes('All workspaces')`, 5*time.Second, "All workspaces chosen")
-	b.Check("All workspaces")
-	for _, place := range b.hrefs("nav.rail a.item") {
-		b.show(place)
-		for _, tab := range b.hrefs("nav.tabs a.tab") {
-			b.show(tab)
-		}
-	}
-	b.show("#/")
-	b.Click(".strip .new", "")
+	b.Click(`button[aria-label="New session"]`, "")
 	b.Wait(`document.querySelector('dialog.ask[open] .item')`, 5*time.Second, "the question which workspace a new session opens in")
 	b.Click("dialog.ask .cancel", "")
 	b.Wait(`!document.querySelector('dialog.ask[open]')`, 5*time.Second, "the question closed")
-
-	// Back to the workspace chosen before, for what the caller does next.
-	b.Click(".switcher .current", "")
-	b.Wait(`document.querySelector('.switcher .menu')`, 5*time.Second, "the switcher's menu")
-	b.Must(`(() => {
-  const want = `+quote(before)+`;
-  const el = [...document.querySelectorAll('.switcher .menu .item:not(.every):not(.new)')].find((e) => e.querySelector('.name')?.innerText === want);
-  el?.click();
-  return !!el;
-})()`, &has)
-	if !has {
-		b.t.Fatalf("the workspace %q is not in the switcher", before)
-	}
-	b.Wait(`document.querySelector('.switcher .current .name')?.innerText === `+quote(before), 5*time.Second, "the workspace chosen again")
 	b.Settle(time.Second)
 }
 
@@ -213,7 +193,7 @@ func ViewOf(hash string) string {
 	p := strings.Split(strings.TrimPrefix(strings.TrimPrefix(hash, "#"), "/"), "/")
 	switch {
 	case p[0] == "":
-		return "sessions"
+		return "live"
 	case p[0] == "s":
 		return "session"
 	case p[0] == "activity" && len(p) == 1:

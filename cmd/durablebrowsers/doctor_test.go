@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -108,6 +109,38 @@ func TestDoctorMCPInTheWay(t *testing.T) {
 	rs := runDoctor(context.Background(), common{data: t.TempDir(), port: portOf(t, d.URL)}, fakeEnv("/x/chrome", nil))
 	if m := byName(rs, "mcp"); m.Status != statusFail || m.Fix == "" {
 		t.Errorf("mcp: %+v", m)
+	}
+}
+
+// A Claude Code with the line and without the skill is named, with how to install it; one without a line is not.
+func TestDoctorNamesAClientWithoutTheSkill(t *testing.T) {
+	var targets []connectTarget
+	if err := json.Unmarshal([]byte(`[
+		{"id": "windows", "name": "Windows", "setup": {"state": "ours", "skill": true}},
+		{"id": "wsl:Ubuntu", "name": "WSL Ubuntu", "distro": "Ubuntu", "setup": {"state": "other", "skill": false}},
+		{"id": "wsl:Debian", "name": "WSL Debian", "distro": "Debian", "setup": {"state": "none"}}]`), &targets); err != nil {
+		t.Fatal(err)
+	}
+	env := fakeEnv("/x/chrome", nil)
+	env.Clients = func(common) ([]connectTarget, error) { return targets, nil }
+	rs := checkClients(common{}, "http://127.0.0.1:1", env)
+	if len(rs) != 2 || rs[0].Status != statusOK || !strings.Contains(rs[0].Detail, "Windows") {
+		t.Fatalf("the clients: %+v", rs)
+	}
+	if r := rs[1]; r.Status != statusInfo || !strings.Contains(r.Detail, "WSL Ubuntu") || !strings.Contains(r.Detail, "not the durablebrowsers skill") ||
+		!strings.Contains(r.Fix, "durablebrowsers connect claude --wsl Ubuntu") {
+		t.Errorf("a line without the skill: %+v", r)
+	}
+	env.Clients = func(common) ([]connectTarget, error) { return targets[2:], nil }
+	if rs := checkClients(common{}, "http://127.0.0.1:1", env); len(rs) != 1 || rs[0].Status != statusInfo || !strings.Contains(rs[0].Fix, "connect claude") {
+		t.Errorf("no line anywhere: %+v", rs)
+	}
+	env.Clients = func(common) ([]connectTarget, error) { return nil, errors.New("no daemon") }
+	if rs := checkClients(common{}, "http://127.0.0.1:1", env); len(rs) != 1 || rs[0].Status != statusInfo {
+		t.Errorf("not asked: %+v", rs)
+	}
+	if rs := checkClients(common{}, "", env); len(rs) != 0 {
+		t.Errorf("no daemon is asked nothing: %+v", rs)
 	}
 }
 

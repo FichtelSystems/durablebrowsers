@@ -49,6 +49,10 @@ export function mockSites(
       url: 'https://shop.example/cart', title: 'Cart', createdAt: now - 4 * day, lastUsedAt: now - 4 * day + 12 * minute, lastAction: 'browser_click e4',
     },
   ];
+  // The other projects the sessions name are known too, in the workspace of their first session.
+  for (const s of deps.sessions()) {
+    if (s.project && !projects.some((p) => p.id === s.project!.id)) projects.push({ ...s.project, workspace: s.workspaceId, createdAt: s.createdAt });
+  }
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? '';
   // The line an agent reads: whose words, the site, the text quoted.
   const lineOf = (n: SiteNote) => {

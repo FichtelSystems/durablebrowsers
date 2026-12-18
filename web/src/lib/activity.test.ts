@@ -195,9 +195,10 @@ describe('errors and the rest', () => {
 
   it('lists the projects of a workspace and routes to every log', async () => {
     const state = await mockClient().state();
-    expect(projectsOf(state, 'ws_dev').map((p) => p.name)).toEqual(['app']);
-    expect(projectsOf(state, 'ws_shop')).toEqual([]);
+    expect(projectsOf(state, 'ws_dev').map((p) => p.name)).toEqual(['api', 'app', 'shop-tests']);
+    expect(projectsOf(state, 'ws_shop').map((p) => p.name)).toEqual(['app', 'invoices', 'storefront']);
+    expect(projectsOf(state, 'ws_p112')).toEqual([]);
     for (const h of ['#/activity', '#/activity/s/s_k3f9a2', '#/activity/p/pj_a7k2m9']) expect(routeHash(parseRoute(h))).toBe(h);
-    expect(parseRoute('#/activity/x/a')).toEqual({ view: 'sessions' });
+    expect(parseRoute('#/activity/x/a')).toEqual({ view: 'live' });
   });
 });

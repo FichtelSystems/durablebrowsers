@@ -9,7 +9,7 @@ import (
 )
 
 // PageName is the daemon setting that keeps what the owner's page remembers: its theme, the workspace
-// chosen in the rail and each workspace's panes. The page lives at a new origin at every start of the
+// its views of one workspace show, and the panes an earlier page kept. The page lives at a new origin at every start of the
 // daemon, so localStorage cannot keep them (#140). None of it is a secret.
 const PageName = "page"
 
@@ -24,7 +24,7 @@ var pageID = regexp.MustCompile(`^[\w-]{1,64}$`)
 // Page is the stored form and the answer.
 type Page struct {
 	Theme     string                     `json:"theme,omitempty" doc:"dark or light; absent: dark"`
-	Workspace string                     `json:"workspace,omitempty" doc:"the workspace chosen in the rail, or all for All workspaces"`
+	Workspace string                     `json:"workspace,omitempty" doc:"the workspace the page's views of one workspace show; all (from an earlier page) is read as none"`
 	Layouts   map[string]json.RawMessage `json:"layouts,omitempty" doc:"each workspace's panes by its id, those of All workspaces under all: {kind, panes, focus, auto}"`
 }
 

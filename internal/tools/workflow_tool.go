@@ -602,6 +602,10 @@ func lastSteps(steps []store.Step, count *int) (picks []WorkflowPick, left, pass
 			skipped[short(st.Tool)]++
 			continue
 		}
+		if stepArg(st.Args, "x") != "" || stepArg(st.Args, "y") != "" {
+			skipped[short(st.Tool)+" at a point"]++
+			continue
+		}
 		chosen = append(chosen, st)
 		if (count != nil && len(chosen) == *count) || (count == nil && tool == "browser_navigate") {
 			break

@@ -39,7 +39,7 @@ func (d *daemon) signIn(b *webtest.Browser, hash string) {
 		d.t.Fatalf("ticket: %d", code)
 	}
 	b.Goto(fmt.Sprintf("%s/?v=%d#ticket=%s&key=%s", tk.Origin, time.Now().UnixNano(), tk.Ticket, tk.DaemonKey))
-	b.Wait(`document.querySelector('.shell nav.rail')`, 15*time.Second, "the page signs in")
+	b.Wait(webtest.Signed, 15*time.Second, "the page signs in")
 	// A page that holds no login asks for the state once without one before it takes the ticket, on purpose
 	// (signIn in client.ts: a 401 tells a daemon that answers from one that is down); Chrome logs that 401.
 	for _, e := range b.TakeErrors() {
@@ -65,8 +65,8 @@ func (d *daemon) pageSessions() []pageSession {
 	return s.Sessions
 }
 
-// The walk: every place and tab of the signed-in page on a daemon, then a session opened from the page,
-// shown in a pane, its control switched and given back, and closed.
+// The walk: every place, tab and project chip of the signed-in page on a daemon, then a session opened from the page,
+// shown enlarged, its control switched and given back, and closed.
 func TestPageWalk(t *testing.T) {
 	d := pageDaemon(t, 4)
 	b := webtest.Start(t, 1440, 900)
@@ -75,7 +75,7 @@ func TestPageWalk(t *testing.T) {
 	t.Logf("walked %d views: %v", len(shown), shown)
 
 	b.Must("location.hash = '#/'", nil)
-	b.Wait(`document.querySelector('button[aria-label="New session"]')`, 5*time.Second, "the strip's new session")
+	b.Wait(`document.querySelector('button[aria-label="New session"]')`, 5*time.Second, "the grid's new session")
 	b.Click(`button[aria-label="New session"]`, "")
 	var id string
 	end := time.Now().Add(10 * time.Second)
@@ -91,9 +91,9 @@ func TestPageWalk(t *testing.T) {
 		t.Fatalf("no live session after New session: %+v", d.pageSessions())
 	}
 	pane := `section.pane:has(.name[title="` + id + `"])`
-	b.Wait(`document.querySelector('`+pane+`')`, 5*time.Second, "a pane shows the session")
-	b.Wait(`document.querySelector('`+pane+` canvas.shown')`, 5*time.Second, "the pane draws the session's picture")
-	b.Check("the session in a pane")
+	b.Wait(`document.querySelector('`+pane+`')`, 5*time.Second, "the session opens enlarged")
+	b.Wait(`document.querySelector('`+pane+` canvas.shown')`, 5*time.Second, "the enlarged session draws its picture")
+	b.Check("the session enlarged")
 
 	for _, want := range []string{"you", "agent", "both"} {
 		label := map[string]string{"you": "You", "agent": "Agent", "both": "Both"}[want]
@@ -106,7 +106,7 @@ func TestPageWalk(t *testing.T) {
 	}
 
 	b.Click(pane+` button[aria-label="Close"]`, "")
-	b.Wait(`!document.querySelector('`+pane+`')`, 5*time.Second, "the closed session leaves its pane")
+	b.Wait(`!document.querySelector('`+pane+`') && document.querySelector('.livegrid')`, 5*time.Second, "the closed session goes, back to the grid")
 	if slices.ContainsFunc(d.pageSessions(), func(s pageSession) bool { return s.ID == id && s.State != "closed" }) {
 		t.Errorf("the session is still open: %+v", d.pageSessions())
 	}
@@ -124,9 +124,9 @@ func TestPageThirtyStillTiles(t *testing.T) {
 	}
 	// Tall enough that every tile is in view: a tile out of view has no socket and costs nothing.
 	b := webtest.Start(t, 1920, 3000)
-	d.signIn(b, "#/overview")
-	b.Wait(`document.querySelectorAll('a.tile canvas.shown').length === 30`, 20*time.Second, "thirty tiles draw their picture")
-	b.Check("the overview")
+	d.signIn(b, "#/")
+	b.Wait(`document.querySelectorAll('.tile canvas.shown').length === 30`, 20*time.Second, "thirty tiles draw their picture")
+	b.Check("the live grid")
 	time.Sleep(2 * time.Second) // the first frames and the layout are done
 	cpu := b.CPU(10 * time.Second)
 	t.Logf("thirty still tiles: %.2f %% of one core (the page's main thread, 10 s)", cpu*100)
@@ -175,8 +175,8 @@ func TestPageFirstStateOfALargeBoard(t *testing.T) {
 
 	b := webtest.Start(t, 1440, 900)
 	at := time.Now()
-	d.signIn(b, "#/overview")
-	b.Wait(`document.querySelectorAll('a.tile').length > 0`, 10*time.Second, "the overview shows the board")
+	d.signIn(b, "#/")
+	b.Wait(`document.querySelector('.livegrid .asleep summary')`, 10*time.Second, "the grid shows the board's asleep sessions")
 	took := time.Since(at)
 	b.Settle(3 * time.Second)
 	b.Check("the large board")

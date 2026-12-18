@@ -16,4 +16,4 @@ On Linux (WSL on this PC, Chrome for Testing 158, 2026-12-08) 30 sessions held 5
 | The daemon idle, no session live | under 60 MB, no CPU |
 | The app with 30 tiles of still pages | under 3 % of one core |
 | The focused pane | 60 frames a second, under 100 ms from input to picture |
-| The `core` tool list | under 2000 tokens as a client receives it (`TestCoreListOnTheWire`) |
+| The `core` tool list | under 2600 tokens as a client receives it (`TestCoreListOnTheWire`) |

@@ -198,6 +198,8 @@ func (c *Connector) Setup(ctx context.Context, t Target, secret string, withSkil
 		detail := "written"
 		if !wrote {
 			detail = "a skill durablebrowsers of your own is there: it was left as it is"
+		} else {
+			added.skill = StateOurs
 		}
 		r.step("skill", nil, detail)
 	}

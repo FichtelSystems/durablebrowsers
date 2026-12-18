@@ -37,9 +37,9 @@ saved 14 days after its last step (`Replays nobody saved are deleted after`, see
 
 ## Watching a replay (built)
 
-The page's **Replays** (a tab of **Panes** in the rail, and in the palette as "Replays") lists the workspace's
-replays, the newest first. A session's pane has a **Replay** button that opens that session's
-replay (the palette has "Replay of …" for the focused session). Click one to play it:
+The page's **Replays** (under **Library** in the menu, and in the palette as "Replays") lists the workspace's
+replays, the newest first. An enlarged session has a **Replay** button that opens that session's
+replay (the palette has "Replay of …" for the enlarged session). Click one to play it:
 
 - the picture of the page, with the **element the step acted on outlined** on the picture before
   the step and on the frames between its pictures (not on the picture after it: the page has changed);
@@ -76,7 +76,7 @@ limits cannot be exported, and one is exported only while no other file is being
 
 A workflow is steps an agent worked out once on a site, saved so they need not be worked out
 again: a sign-in, a search, a report. It belongs to a site (the host it starts on) and may belong
-to a project. The page's **Workflows** (a tab of **Workflows & Sites** in the rail) lists them by site.
+to a project. The page's **Workflows** (under **Library** in the menu) lists them by site.
 
 **Saving one from a replay.** In Workflows, choose **New from a replay**, pick the session and
 **Read its replay**, then tick the steps to keep. A replay keeps nothing that was typed, so a step
@@ -91,7 +91,7 @@ the workflow. A field the agent typed a password into takes a parameter only, ne
 a value that is one of the workspace's secrets, or an address with a login in it, is refused: use
 a secret instead. Steps that failed, steps whose element was not found again, a choice of several
 options in a list, and steps a workflow does not take (running a script, an upload, a drag,
-scrolling, tabs) cannot be ticked; all steps must be of one tab. A replay longer than 2000 steps
+scrolling, tabs, a click or hover at a point in an element) cannot be ticked; all steps must be of one tab. A replay longer than 2000 steps
 shows its first 2000. Give the workflow a name and save it: names are compared without regard to
 case, so `Sign-in` and `sign-in` are one.
 
@@ -160,7 +160,8 @@ fills the same secret or stands at the same place among the steps that take one 
 only one without a match is named after its field. When the names still differ the answer says so
 in one line (`renamed`, `added` or `removed`). A first save of a name that another project has
 follows that workflow's names.
-Steps that failed, and steps a workflow does not take (scrolling, running a script), are left out,
+Steps that failed, and steps a workflow does not take (scrolling, running a script, a click at a
+point), are left out,
 and the answer says which. An address keeps its path, so a link with a token in its path (a
 sign-in link sent by mail) is kept in the workflow; its query never is. A save that would keep one
 of the workspace's secret values is refused and counts towards the same hold as the API's refusals.
@@ -169,7 +170,7 @@ its action and the workflow's name, never the values of a run.
 
 ## Sites (built)
 
-The page's **Sites** (a tab of **Workflows & Sites**) lists every website something was saved for or a site pack is shipped for, by
+The page's **Sites** (under **Library** in the menu) lists every website something was saved for or a site pack is shipped for, by
 host (`git.example`, `127.0.0.1:8080`): its workflows, its site packs (below), its saved replays
 (each plays in **Replays**), its notes for agents and the profile to use there. Open one to change them. Deleting a workspace deletes its
 notes and the profiles chosen for its sites.
@@ -230,9 +231,11 @@ durablebrowsers mends the pack, the workspace's own one is the repair.
 ## Projects (built)
 
 A project is the folder a client works in; it is made the first time a client names it (the stdio
-bridge sends its folder on its own). The page's **Projects** (a tab of **Panes**) lists them with how many sessions are
+bridge sends its folder on its own). On Live each project with something running is a chip under the top bar (see
+[First start](First-start.md)); its **Details** open it here. The page's **Projects** (under **Library** in the menu) lists them with how many sessions are
 open; open one to see its sessions (closed ones last, while they are kept), its own workflows, the
-notes for its agents and the saved replays of its sessions. **Activity** at the top shows its calls.
+notes for its agents and the saved replays of its sessions. **Live** at the top shows its running
+sessions, **Activity** its calls.
 
 ## Not built yet
 

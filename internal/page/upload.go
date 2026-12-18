@@ -57,7 +57,7 @@ func (p *Page) Upload(ctx context.Context, ref string, files []File) (desc strin
 	if err != nil {
 		return "", nil, err
 	}
-	a.announce(actx, ref, n)
+	a.announce(actx, ref, n, nil)
 	s := n.session(p)
 	obj, err := a.object(actx, n)
 	if err != nil {

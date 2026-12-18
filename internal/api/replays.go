@@ -144,6 +144,23 @@ func (s *Server) sessionPicture(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// keptPicture answers a picture a tool kept, by its id.
+func (s *Server) keptPicture(w http.ResponseWriter, r *http.Request) {
+	b, _, _, err := s.Host.Shot(caller(r).scope(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, host.ErrNoShot):
+		fail(w, http.StatusNotFound, "not_found", "no such picture")
+		return
+	case err != nil:
+		failWith(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	// An id never names a second picture.
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	_, _ = w.Write(b)
+}
+
 // replayPicture answers one picture of a session's replay.
 func (s *Server) replayPicture(w http.ResponseWriter, r *http.Request) {
 	id, name := r.PathValue("id"), r.PathValue("name")

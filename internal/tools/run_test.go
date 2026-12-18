@@ -192,7 +192,7 @@ func TestRunWorkflowHoldsTheCallersLimits(t *testing.T) {
 	g := newRig(t)
 	g.call("browser_open", `{}`)
 	id := g.current()
-	steps := []WorkflowStep{{Tool: "browser_navigate", Value: "https://shop.test/a"}, {Tool: "browser_hover", Locator: fakeLoc("button", "Go")}}
+	steps := []WorkflowStep{{Tool: "browser_navigate", Value: "https://shop.test/a"}, {Tool: "browser_select", Locator: fakeLoc("button", "Go"), Value: "a"}}
 
 	view := g.c
 	view.KeyID, view.View = "k_view", true
@@ -202,7 +202,7 @@ func TestRunWorkflowHoldsTheCallersLimits(t *testing.T) {
 	core := g.c
 	core.KeyID, core.Tools = "k_core", SetCore
 	if _, err := g.r.RunWorkflow(context.Background(), core, WorkflowRun{Session: id, Steps: steps}); !errors.Is(err, ErrNotInSet) || !strings.Contains(err.Error(), "step 2") {
-		t.Errorf("a core key and browser_hover: %v", err)
+		t.Errorf("a core key and browser_select: %v", err)
 	}
 	if n := len(g.tab().Clicks); n != 0 || g.tab().URL != "about:blank" && !strings.Contains(g.tab().URL, "blank") {
 		t.Errorf("a step ran for a refused caller: %+v", g.tab())

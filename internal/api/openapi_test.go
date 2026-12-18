@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/FichtelSystems/durablebrowsers/internal/cdp/cdptest"
 	"github.com/FichtelSystems/durablebrowsers/internal/chrome/cfttest"
 	"github.com/FichtelSystems/durablebrowsers/internal/host"
 	"github.com/FichtelSystems/durablebrowsers/internal/keys"
@@ -50,6 +51,7 @@ type world struct {
 	callers                                             map[string]string // a caller's kind: its bearer
 	ticket                                              string            // a login ticket, unused
 	picture                                             string            // a picture of the session's replay
+	shot                                                string            // the id of a picture a tool kept
 	page                                                *ownerPage
 }
 
@@ -167,6 +169,16 @@ func (d *daemon) replayOf(w *world) {
 	}
 }
 
+// shotOf keeps a picture of the session, as a tool's answer does.
+func (d *daemon) shotOf(w *world) {
+	d.t.Helper()
+	id, err := d.h.KeepShot(host.Everywhere(), w.session, cdptest.JPEG)
+	if err != nil {
+		d.t.Fatalf("world: a picture: %v", err)
+	}
+	w.shot = id
+}
+
 var walkSteps = []map[string]any{{"tool": "browser_navigate", "value": "https://example.com/"}}
 
 // walkBuild is the Chrome for Testing build every world has; the walk installs another.
@@ -193,6 +205,11 @@ func (w world) path(pattern string) string {
 		id = w.workflow
 	case strings.HasPrefix(pattern, "/api/v1/site-notes/"):
 		id = w.note
+	case strings.HasPrefix(pattern, "/api/v1/pictures/"):
+		id = w.shot
+		if id == "" {
+			id = w.session + "-p1" // a world that kept no picture: the route still answers
+		}
 	}
 	name := "pw"
 	if strings.Contains(pattern, "/replay/pictures/") {
@@ -436,6 +453,10 @@ func TestWalkTheDescription(t *testing.T) {
 			if replay {
 				d.replayOf(&w)
 			}
+			shot := strings.HasPrefix(o.pattern, "/api/v1/pictures/")
+			if shot {
+				d.shotOf(&w)
+			}
 			for _, kind := range []string{"none", "owner", "login", "app", "key", "view"} {
 				if allowed(callers, kind) || (o.op["security"] != nil && len(o.op["security"].([]any)) == 0) {
 					continue
@@ -470,6 +491,9 @@ func TestWalkTheDescription(t *testing.T) {
 					w = d.world()
 					if replay {
 						d.replayOf(&w)
+					}
+					if shot {
+						d.shotOf(&w)
 					}
 				}
 				if socket {

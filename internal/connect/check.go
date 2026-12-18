@@ -21,6 +21,14 @@ func (c *Connector) Check(ctx context.Context, t Target) Check {
 }
 
 func (c *Connector) check(ctx context.Context, t Target) Check {
+	chk := c.runLine(ctx, t)
+	if t.entry != nil {
+		chk.Skill = t.skill
+	}
+	return chk
+}
+
+func (c *Connector) runLine(ctx context.Context, t Target) Check {
 	e := t.entry
 	switch {
 	case e == nil:

@@ -1,6 +1,5 @@
 <script lang="ts">
-  // A pointer or a focus inside focuses it.
-  import Empty from './Empty.svelte';
+  // One session enlarged: its address, tabs and picture, who works in it, and its controls.
   import Icon, { type IconName } from './Icon.svelte';
   import Live from './Live.svelte';
   import Segmented from './Segmented.svelte';
@@ -12,6 +11,7 @@
   import { ApiError, type Client } from '../lib/client';
   import type { Control, Key, LiveTab, Session } from '../lib/types';
   import { sessionBrowserText } from '../lib/browsers';
+  import { sizeText } from '../lib/profiles';
   import { sessionLabel } from '../lib/shell';
   import { ago, lightWhy, lightWords, routeHash, shortUrl } from '../lib/view';
 
@@ -19,28 +19,18 @@
     client,
     session,
     keys,
-    index,
-    focused,
-    candidates,
     now,
     wsName = () => '',
-    onfocus,
-    onshow,
-    onclear,
-    onnew,
+    onback,
+    onclosed,
   }: {
     wsName?: (s: Session) => string;
     client: Client;
-    session: Session | null;
+    session: Session;
     keys: Key[];
-    index: number;
-    focused: boolean;
-    candidates: Session[];
     now: number;
-    onfocus: () => void;
-    onshow: (id: string) => void;
-    onclear: () => void;
-    onnew: () => void;
+    onback: () => void;
+    onclosed: () => void;
   } = $props();
 
   let address = $state('');
@@ -117,38 +107,42 @@
 
   function end(keep: boolean) {
     const s = session;
-    if (!s) return;
-    void run(() => client.closeSession(s.id, keep));
+    void run(async () => {
+      await client.closeSession(s.id, keep);
+      if (!keep) onclosed();
+    });
+  }
+
+  // A call wakes a session that sleeps; listing its tabs is the one that reads least.
+  function wake() {
+    const s = session;
+    void run(async () => {
+      const res = await client.callTool(s.id, 'browser_tabs', { action: 'list' });
+      if (res.isError) throw new ApiError(200, 'tool', res.text);
+    });
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="pane" class:focused aria-label="Pane {index + 1}" onpointerdown={onfocus} onfocusin={onfocus}>
+<section class="pane" aria-label="Session {sessionLabel(session)}">
   <div class="head">
-    <span class="num mono" title="Focus with {index + 1}">{index + 1}</span>
-    {#if session}
-      <StateDot state={session.state} word={false} />
-      <span class="name ellipsis" title={session.id}>{sessionLabel(session)}</span>
-      <WorkspaceChip name={wsName(session)} />
-      <form class="bar" onsubmit={go}>
-        <Icon name="globe" size={13} />
-        <input class="addr mono" placeholder="Type an address" bind:value={address} oninput={() => (edited = true)} aria-label="Address of pane {index + 1}" spellcheck="false" />
-      </form>
-      {#if session.profile && session.state === 'live'}
-        <button class="btn quiet sm" disabled={busy} onclick={() => end(true)} title="Pause: the browser ends and holds its place, the page and the logins stay; the next call wakes it" aria-label="Pause"><Icon name="pause" size={14} /><span class="fold">Pause</span></button>
-      {/if}
-      <a class="btn quiet sm" href={routeHash({ view: 'activity', scope: 'session', id: session.id })} title="Every call and step of this session" aria-label="Log"><Icon name="log" size={14} /><span class="fold">Log</span></a>
-      <a class="btn quiet sm" href={routeHash({ view: 'replays', id: session.id })} title="Play back what this session did, step by step" aria-label="Replay"><Icon name="film" size={14} /><span class="fold">Replay</span></a>
-      <button class="btn quiet sm" disabled={busy} onclick={() => end(false)} title="Close the session" aria-label="Close"><Icon name="power" size={14} /><span class="fold">Close</span></button>
-    {:else}
-      <span class="name muted">Empty pane</span>
-      <span class="grow"></span>
+    <button class="btn quiet sm back" onclick={onback} title="Back to every live session (Escape)" aria-label="Back to Live"><Icon name="prev" size={14} /><span class="fold">Live</span></button>
+    <StateDot state={session.state} word={false} />
+    <span class="name ellipsis" title={session.id}>{sessionLabel(session)}</span>
+    <WorkspaceChip name={wsName(session)} />
+    <form class="bar" onsubmit={go}>
+      <Icon name="globe" size={13} />
+      <input class="addr mono" placeholder="Type an address" bind:value={address} oninput={() => (edited = true)} aria-label="Address" spellcheck="false" />
+    </form>
+    {#if session.profile && session.state === 'live'}
+      <button class="btn quiet sm" disabled={busy} onclick={() => end(true)} title="Pause: the browser ends and holds its place, the page and the logins stay; the next call wakes it" aria-label="Pause"><Icon name="pause" size={14} /><span class="fold">Pause</span></button>
     {/if}
-    <button class="btn quiet icon sm" onclick={onclear} title="Empty this pane; the session goes on" aria-label="Empty pane {index + 1}"><Icon name="x" size={14} /></button>
+    <a class="btn quiet sm" href={routeHash({ view: 'activity', scope: 'session', id: session.id })} title="Every call and step of this session" aria-label="Log"><Icon name="log" size={14} /><span class="fold">Log</span></a>
+    <a class="btn quiet sm" href={routeHash({ view: 'replays', id: session.id })} title="Play back what this session did, step by step" aria-label="Replay"><Icon name="film" size={14} /><span class="fold">Replay</span></a>
+    <button class="btn quiet sm" disabled={busy} onclick={() => end(false)} title="Close the session" aria-label="Close"><Icon name="power" size={14} /><span class="fold">Close</span></button>
   </div>
-  {#if session && session.state !== 'closed'}
+  {#if session.state !== 'closed'}
     <div class="toolbar">
-      <Segmented label="Who works in pane {index + 1}" options={controls} value={control} disabled={busy} onchange={setControl} />
+      <Segmented label="Who works in the page" options={controls} value={control} disabled={busy} onchange={setControl} />
       {#if session.state === 'live'}
         <Switch bind:checked={showRefs} label="Show refs" />
       {/if}
@@ -160,8 +154,8 @@
       <span class="owner ellipsis" title="Held by {owner}"><Icon name={session.keyId ? 'key' : 'profile'} size={12} />{owner}</span>
     </div>
   {/if}
-  {#if session && session.state === 'live'}
-    <div class="tabs" role="tablist" aria-label="Tabs of pane {index + 1}">
+  {#if session.state === 'live'}
+    <div class="tabs" role="tablist" aria-label="Tabs of the session">
       {#each tabs as tab (tab.id)}
         <button
           class="tab"
@@ -183,24 +177,7 @@
   {/if}
 
   <div class="stage">
-    {#if !session}
-      <div class="pick">
-        {#if candidates.length}
-          <span class="pick-head caps">Show a session here</span>
-          {#each candidates as c (c.id)}
-            <button class="row" onclick={() => onshow(c.id)}>
-              <StateDot state={c.state} word={false} />
-              <span class="ellipsis">{sessionLabel(c)}</span>
-              <WorkspaceChip name={wsName(c)} />
-              <span class="muted ellipsis">{c.url ? shortUrl(c.url) : ''}</span>
-            </button>
-          {/each}
-        {:else}
-          <Empty icon="panes" title="Every session is in a pane" small>Open another one here, or empty a pane.</Empty>
-        {/if}
-        <button class="btn" onclick={onnew}><Icon name="plus" size={14} />New session</button>
-      </div>
-    {:else if session.state === 'live'}
+    {#if session.state === 'live'}
       <Live
         {client}
         session={session.id}
@@ -218,21 +195,23 @@
         <span class="glyph {session.state}"><Icon name={session.state === 'hibernated' ? 'moon' : session.state === 'failed' ? 'alert' : 'power'} size={18} /></span>
         <strong>{session.state === 'hibernated' ? 'Asleep' : session.state === 'failed' ? 'Failed' : 'Closed'}</strong>
         <span class="muted">{session.state === 'hibernated' ? 'The next call wakes it, with its logins and on this page.' : session.reason || ''}</span>
+        {#if session.state === 'hibernated'}
+          <button class="btn" disabled={busy} onclick={wake}><Icon name="play" size={13} />Wake it now</button>
+        {/if}
       </div>
     {/if}
-    {#if session}<Shutter event={session.lastEvent} />{/if}
+    <Shutter event={session.lastEvent} />
   </div>
 
-  {#if session}
-    <div class="foot">
-      <span class="mono ellipsis">{session.lastAction || 'no call yet'}</span>
-      {#if session.browser}<span class="browser ellipsis" title="The browser it runs on">{sessionBrowserText(session.browser)}</span>{/if}
-      {#if session.project}
-        <a class="project ellipsis" href={routeHash({ view: 'activity', scope: 'project', id: session.project.id })} title="Activity of the project {session.project.path}"><Icon name="folder" size={11} />{session.project.name}</a>
-      {/if}
-      <span class="when">{ago(session.lastUsedAt, now)}</span>
-    </div>
-  {/if}
+  <div class="foot">
+    <span class="mono ellipsis">{session.lastAction || 'no call yet'}</span>
+    {#if session.browser}<span class="browser ellipsis" title="The browser it runs on">{sessionBrowserText(session.browser)}</span>{/if}
+    {#if session.memory}<span class="when" title="What its browser's processes hold: private memory">{sizeText(session.memory)}</span>{/if}
+    {#if session.project}
+      <a class="project ellipsis" href={routeHash({ view: 'activity', scope: 'project', id: session.project.id })} title="Activity of the project {session.project.path}"><Icon name="folder" size={11} />{session.project.name}</a>
+    {/if}
+    <span class="when">{ago(session.lastUsedAt, now)}</span>
+  </div>
 </section>
 
 <style>
@@ -246,12 +225,6 @@
     background: var(--surface);
     overflow: hidden;
     container-type: inline-size;
-    transition: border-color 0.12s;
-  }
-
-  .pane.focused {
-    border-color: var(--focus);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 35%, transparent);
   }
 
   .head {
@@ -259,28 +232,14 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    height: 38px;
-    padding: 0 5px 0 8px;
+    height: 40px;
+    padding: 0 5px 0 5px;
     border-bottom: 1px solid var(--border);
   }
 
-  .num {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-3);
-    font-size: 10.5px;
-  }
-
-  .focused .num {
-    border-color: var(--text-2);
-    background: var(--text);
-    color: var(--bg);
+  .back {
+    margin-right: 4px;
+    padding-left: 5px;
   }
 
   .name {
@@ -460,48 +419,8 @@
     color: var(--failed);
   }
 
-  .pick {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: min(380px, 90%);
-    max-height: 100%;
-    padding: 14px 0;
-    overflow: auto;
-  }
-
-  .pick-head {
-    padding: 0 10px 6px;
-  }
-
-  .pick > .btn {
-    align-self: center;
-    margin-top: 10px;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .row:hover {
-    border-color: var(--border);
-    background: var(--surface-2);
-  }
-
-  .row .muted {
-    margin-left: auto;
-    font-size: 12px;
+  .still .btn {
+    margin-top: 6px;
   }
 
   .foot {

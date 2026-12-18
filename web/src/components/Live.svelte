@@ -180,7 +180,8 @@
   let composing = false;
   let justComposed = false;
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !composing) return keys?.blur();
+    // Taken: Escape leaves the page's keys, not the enlarged session.
+    if (e.key === 'Escape' && !composing) return void (e.preventDefault(), keys?.blur());
     e.stopPropagation();
     if (composing || e.isComposing || e.keyCode === 229) return;
     const m = keyInput({ key: e.key, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altGraph: e.getModifierState('AltGraph') });

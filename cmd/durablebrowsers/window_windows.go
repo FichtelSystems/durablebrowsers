@@ -31,6 +31,10 @@ var (
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procGetDpiForWindow               = user32.NewProc("GetDpiForWindow")
 	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+	procMonitorFromRect               = user32.NewProc("MonitorFromRect")
+	procGetMonitorInfoW               = user32.NewProc("GetMonitorInfoW")
+	procEnumDisplayMonitors           = user32.NewProc("EnumDisplayMonitors")
+	procGetDpiForMonitor              = windows.NewLazySystemDLL("shcore.dll").NewProc("GetDpiForMonitor")
 )
 
 const (
@@ -51,6 +55,9 @@ const (
 	swpNoZOrder        = 0x0004
 	swpNoActivate      = 0x0010
 
+	monitorDefaultToPrimary = 1
+	mdtEffectiveDPI         = 0
+
 	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: the window draws sharp on every screen, and WebView2 is
 	// told the scale.
 	dpiPerMonitorAwareV2 = ^uintptr(3)
@@ -69,6 +76,53 @@ type windowPlacement struct {
 
 type minMaxInfo struct {
 	reserved, maxSize, maxPosition, minTrackSize, maxTrackSize point
+}
+
+type monitorInfo struct {
+	size          uint32
+	monitor, work rect
+	flags         uint32
+}
+
+// screenOf is a monitor's work area and DPI.
+func screenOf(monitor uintptr) (screen, bool) {
+	mi := monitorInfo{}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return screen{}, false
+	}
+	s := screen{Left: mi.work.Left, Top: mi.work.Top, Right: mi.work.Right, Bottom: mi.work.Bottom, DPI: 96}
+	if procGetDpiForMonitor.Find() == nil {
+		var x, y uint32
+		if hr, _, _ := procGetDpiForMonitor.Call(monitor, mdtEffectiveDPI, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y))); hr == 0 && x > 0 {
+			s.DPI = x
+		}
+	}
+	return s, true
+}
+
+// homeScreen is the monitor under the cursor, else the primary one.
+func homeScreen() (screen, bool) {
+	var p point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	r := rect{p.X, p.Y, p.X + 1, p.Y + 1}
+	monitor, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultToPrimary)
+	if monitor == 0 {
+		return screen{}, false
+	}
+	return screenOf(monitor)
+}
+
+func presentScreens() []screen {
+	var list []screen
+	each := syscall.NewCallback(func(monitor, _, _, _ uintptr) uintptr {
+		if s, ok := screenOf(monitor); ok {
+			list = append(list, s)
+		}
+		return 1
+	})
+	procEnumDisplayMonitors.Call(0, 0, each, 0)
+	return list
 }
 
 // webView2Variables are what the binding's webviewloader sets at load, in every command, so that no
@@ -284,22 +338,36 @@ func showWindow(cfg windowConfig) (placement, error) {
 	if atom, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&class))); atom == 0 {
 		return placement{}, fmt.Errorf("the window class: %w", err)
 	}
+	p, kept := cfg.placement, cfg.placement.valid()
+	if home, ok := homeScreen(); ok {
+		p = fitPlacement(cfg.placement, presentScreens(), home)
+		kept = p == cfg.placement
+	}
+	// Made where it opens, so that it is born with that screen's DPI.
+	x, y, cx, cy := uintptr(cwUseDefault), uintptr(cwUseDefault), uintptr(cwUseDefault), uintptr(cwUseDefault)
+	if p.valid() {
+		x, y, cx, cy = uintptr(p.Left), uintptr(p.Top), uintptr(p.Right-p.Left), uintptr(p.Bottom-p.Top)
+	}
 	hwnd, _, err := procCreateWindowExW.Call(0,
 		uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), wsOverlappedWindow,
-		cwUseDefault, cwUseDefault, cwUseDefault, cwUseDefault, 0, 0, instance, 0)
+		x, y, cx, cy, 0, 0, instance, 0)
 	if hwnd == 0 {
 		return placement{}, fmt.Errorf("the window: %w", err)
 	}
 	w.hwnd = hwnd
-	w.last = cfg.placement
+	w.last = p
 
-	if p := cfg.placement; p.valid() {
+	// A kept place goes back as GetWindowPlacement gave it (workspace coordinates); a new one is in screen
+	// coordinates, where the window was made.
+	if kept {
 		wp := windowPlacement{showCmd: swShowNormal, normalPos: rect{p.Left, p.Top, p.Right, p.Bottom}}
 		if p.Maximized {
 			wp.showCmd = swShowMaximized
 		}
 		wp.length = uint32(unsafe.Sizeof(wp))
 		procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
+	} else if p.Maximized {
+		procShowWindow.Call(hwnd, swShowMaximized)
 	} else {
 		procShowWindow.Call(hwnd, swShowNormal)
 	}
@@ -445,7 +513,14 @@ func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		}
 	case wmGetMinMaxInfo:
 		mm := *(**minMaxInfo)(unsafe.Pointer(&lParam))
-		mm.minTrackSize = point{minWindowWidth, minWindowHeight}
+		var dpi uintptr = 96
+		if procGetDpiForWindow.Find() == nil {
+			if d, _, _ := procGetDpiForWindow.Call(hwnd); d > 0 {
+				dpi = d
+			}
+		}
+		mw, mh := minWindowSize(uint32(dpi))
+		mm.minTrackSize = point{mw, mh}
 		return 0
 	case wmDpiChanged:
 		r := *(**rect)(unsafe.Pointer(&lParam))

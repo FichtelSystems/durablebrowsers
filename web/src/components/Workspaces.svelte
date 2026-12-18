@@ -77,7 +77,7 @@
 </script>
 
 <Page>
-  <PageHead title="Workspaces" sub="Each holds its own sessions, profiles, keys and settings. The one chosen at the top of the rail is the one shown.">
+  <PageHead title="Workspaces" sub="Each holds its own sessions, profiles, keys and settings. Live shows every one; the views of one workspace show the one chosen beside their tabs.">
     {#snippet actions()}
       {#if !adding}<button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={14} />New workspace</button>{/if}
     {/snippet}
@@ -131,7 +131,7 @@
             <td class="muted">{n}</td>
             <td class="muted">{ago(ws.createdAt, now)}</td>
             <td class="act">
-              <a class="btn sm" href={routeHash({ view: 'sessions' })} onclick={() => onchoose(ws.id)} title="Choose it and show its sessions in Panes"><Icon name="panes" size={13} />Panes</a>
+              <a class="btn sm" href={routeHash({ view: 'live' })} onclick={() => onchoose(ws.id)} title="Choose it and show its live sessions"><Icon name="overview" size={13} />Live</a>
               <a class="btn quiet sm" href={routeHash({ view: 'keys' })} onclick={() => onchoose(ws.id)}><Icon name="key" size={13} />Keys</a>
               <a class="btn quiet sm" href={routeHash({ view: 'connect' })} onclick={() => onchoose(ws.id)}><Icon name="plug" size={13} />Connect</a>
               <button class="btn quiet sm" disabled={busy === ws.id} onclick={() => ((renaming = ws.id), (rename = ws.name))}><Icon name="edit" size={13} />Rename</button>

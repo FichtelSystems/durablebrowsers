@@ -109,7 +109,7 @@ func TestBenchHoldsMeasurementsAgainstTheBudgets(t *testing.T) {
 		5:  func(m *benchMeasured) { m.Share = ds(2, 10, 40) },
 		6:  func(m *benchMeasured) { m.SnapshotShares = ds(50, 60, 70) },
 		7:  func(m *benchMeasured) { m.IdlePrivate = 60 * mb },
-		10: func(m *benchMeasured) { m.CoreChars = 4 * 2000 },
+		10: func(m *benchMeasured) { m.CoreChars = 4 * 2600 },
 	}
 	for row, bad := range over {
 		m := good

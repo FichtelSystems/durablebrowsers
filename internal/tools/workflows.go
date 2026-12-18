@@ -396,6 +396,9 @@ func WorkflowFromReplay(steps []store.Step, picks []WorkflowPick) (site string, 
 		if ws.Locator == nil && flowTools[st.Tool].locator == argNeeded {
 			return "", nil, nil, invalid(f+".step", "step %d: the replay did not find its element again (no locator)", pk.Step)
 		}
+		if stepArg(st.Args, "x") != "" || stepArg(st.Args, "y") != "" {
+			return "", nil, nil, invalid(f+".step", "step %d acted at a point in its element, which a workflow does not keep: it acts on an element's middle", pk.Step)
+		}
 		switch st.Tool {
 		case "browser_navigate":
 			if ws.Value == "" && ws.Param == "" {

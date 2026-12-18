@@ -71,6 +71,8 @@
 /keys interactive 100
 /drag full 502
 /drag interactive 182
+/pointer full 357
+/pointer interactive 236
 /article read 435
 /list find 292
 /list snapshot 90836

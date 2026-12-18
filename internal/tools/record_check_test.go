@@ -19,6 +19,9 @@ func TestCheckStepArgsAcceptsWhatRecordingWrites(t *testing.T) {
 		"browser_tabs":        `{"action":"select","tab":"t2"}`,
 		"browser_viewport":    `{"width":800,"height":600}`,
 		"browser_evaluate":    `{"expression":"document.cookie"}`,
+		"browser_hover":       `{"ref":"e5","x":12.5,"y":3}`,
+		"browser_scroll":      `{"ref":"e5","x":1,"y":2,"deltaX":0,"deltaY":-120,"modifiers":["Control"]}`,
+		"browser_drag":        `{"from":"e1","to":"e2","x":1,"y":1,"dx":null,"steps":20,"pause":100}`,
 	} {
 		got := stepArgs(tool, json.RawMessage(args))
 		if !CheckStepArgs(tool, got) {

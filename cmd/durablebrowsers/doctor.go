@@ -32,10 +32,18 @@ type result struct {
 type doctorEnv struct {
 	FindChrome    func() (string, error)
 	ChromeVersion func(path string) string
+	// Clients asks the daemon where Claude Code is and what it has of durablebrowsers.
+	Clients func(c common) ([]connectTarget, error)
 }
 
 func realDoctorEnv() doctorEnv {
-	return doctorEnv{FindChrome: chrome.Find, ChromeVersion: chromeVersion}
+	return doctorEnv{FindChrome: chrome.Find, ChromeVersion: chromeVersion, Clients: func(c common) ([]connectTarget, error) {
+		var list struct {
+			Targets []connectTarget `json:"targets"`
+		}
+		err := ownerCallWith(connectClient, c, http.MethodGet, "/api/v1/connect", nil, &list)
+		return list.Targets, err
+	}}
 }
 
 var versionDir = regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+$`)
@@ -88,7 +96,7 @@ func printResults(w io.Writer, results []result) int {
 	return failed
 }
 
-// runDoctor makes the checks in order: browser, data folder, port, then /mcp.
+// runDoctor makes the checks in order: browser, data folder, port, /mcp, then Claude Code.
 func runDoctor(ctx context.Context, c common, env doctorEnv) []result {
 	var out []result
 	out = append(out, checkBrowser(env))
@@ -96,6 +104,34 @@ func runDoctor(ctx context.Context, c common, env doctorEnv) []result {
 	port, base := checkPort(ctx, c)
 	out = append(out, port)
 	out = append(out, checkMCP(ctx, c, base))
+	out = append(out, checkClients(c, base, env)...)
+	return out
+}
+
+// checkClients says, for each Claude Code with a line of durablebrowsers, whether it has the skill too.
+func checkClients(c common, base string, env doctorEnv) []result {
+	if base == "" || env.Clients == nil {
+		return nil
+	}
+	targets, err := env.Clients(c)
+	if err != nil {
+		return []result{{"claude", statusInfo, "not checked: " + err.Error(), ""}}
+	}
+	var out []result
+	for _, t := range targets {
+		s := t.Setup
+		if s == nil || s.State == "none" {
+			continue
+		}
+		if s.Skill {
+			out = append(out, result{"claude", statusOK, t.Name + ": the line of durablebrowsers and its skill", ""})
+			continue
+		}
+		out = append(out, result{"claude", statusInfo, t.Name + ": " + skillMissing, skillFix(t.Distro)})
+	}
+	if len(out) == 0 {
+		out = append(out, result{"claude", statusInfo, "no Claude Code here has a line of durablebrowsers", "`durablebrowsers connect claude` sets one up, with the skill"})
+	}
 	return out
 }
 

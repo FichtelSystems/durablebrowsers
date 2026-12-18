@@ -12,7 +12,7 @@
   --surface: #111316;
   --surface-2: #171a1e;
   --surface-3: #1f2227;
-  --rail: #0e1013;
+  --bar: #0e1013;
   --border: #1f2328;
   --border-strong: #2d3239;
   --text: #e8eaed;
@@ -44,7 +44,6 @@
   --radius-lg: 12px;
   --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menlo, 'Liberation Mono', monospace;
-  --rail-w: 232px;
   --ctl: 30px;
 }
 
@@ -54,7 +53,7 @@
   --surface: #ffffff;
   --surface-2: #f1f2f4;
   --surface-3: #e6e8eb;
-  --rail: #eef0f2;
+  --bar: #eef0f2;
   --border: #e1e4e8;
   --border-strong: #c9ced4;
   --text: #16181b;
@@ -135,7 +134,7 @@ a {
   white-space: nowrap;
 }
 
-/* A small heading in capitals: a section of a view, the columns of a list, a group of the rail. */
+/* A small heading in capitals: a section of a view, the columns of a list. */
 .caps {
   color: var(--text-3);
   font-size: 11px;

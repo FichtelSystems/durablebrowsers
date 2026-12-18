@@ -1,0 +1,60 @@
+<!doctype html><title>Pointer</title>
+<style>
+#board { display: block; outline: 1px solid #888; }
+#order { list-style: none; padding: 0; width: 200px; }
+#order li { padding: 8px; margin: 2px 0; border: 1px solid #aaa; background: #eef; user-select: none; touch-action: none; }
+.switch { position: relative; display: inline-block; }
+.switch input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.switch button { width: 48px; height: 24px; }
+</style>
+<main>
+<h1>Pointer</h1>
+<canvas id="board" width="300" height="200" tabindex="0" aria-label="Board"></canvas>
+<p id="hit" role="status">Nothing hit. Zoom 1.00</p>
+<ul id="order" aria-label="Order"><li tabindex="0">Alpha</li><li tabindex="0">Beta</li><li tabindex="0">Gamma</li></ul>
+<p id="sorted" role="status">Not sorted.</p>
+<div class="switch"><input type="checkbox" id="dark" aria-label="Dark mode"><button type="button" id="dark-switch" role="switch" aria-checked="false" aria-label="Dark mode switch"></button></div>
+<p id="mode" role="status">Light.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// The canvas: a red square that only a click inside it hits, and a zoom on Control and the wheel.
+const g = $("board").getContext("2d");
+g.fillStyle = "#c00"; g.fillRect(200, 120, 60, 60);
+let zoom = 1;
+const show = (what) => { $("hit").textContent = what + " Zoom " + zoom.toFixed(2); };
+$("board").addEventListener("click", (e) => {
+  const red = e.offsetX >= 200 && e.offsetX < 260 && e.offsetY >= 120 && e.offsetY < 180;
+  show(red ? "Hit red at " + Math.round(e.offsetX) + "," + Math.round(e.offsetY) + "." : "Missed.");
+});
+$("board").addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  zoom *= e.deltaY < 0 ? 1.25 : 0.8;
+  show("Zoomed.");
+}, { passive: false });
+// The list sorts on pointer events: an item swaps with its neighbour once the pointer passed the neighbour's middle, one swap a move.
+let held = null, startY = 0, moving = false;
+$("order").addEventListener("pointerdown", (e) => {
+  held = e.target.closest("li"); startY = e.clientY; moving = false;
+  if (held) $("order").setPointerCapture(e.pointerId);
+});
+$("order").addEventListener("pointermove", (e) => {
+  if (!held) return;
+  if (!moving && Math.abs(e.clientY - startY) < 5) return;
+  moving = true;
+  const next = held.nextElementSibling, prev = held.previousElementSibling;
+  if (next && e.clientY > next.getBoundingClientRect().top + next.offsetHeight / 2) next.after(held);
+  else if (prev && e.clientY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) prev.before(held);
+});
+$("order").addEventListener("pointerup", () => {
+  if (held && moving) $("sorted").textContent = "Sorted: " + [...$("order").children].map((li) => li.textContent).join(", ") + ".";
+  held = null;
+});
+// A switch drawn as a button over its own hidden checkbox.
+$("dark-switch").addEventListener("click", () => { $("dark").checked = !$("dark").checked; $("dark").dispatchEvent(new Event("change")); });
+$("dark").addEventListener("change", () => {
+  $("dark-switch").setAttribute("aria-checked", String($("dark").checked));
+  $("mode").textContent = $("dark").checked ? "Dark." : "Light.";
+});
+</script>

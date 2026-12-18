@@ -47,6 +47,8 @@ type Page struct {
 	starts  int             // times the main frame began to load
 	loading bool
 	changed chan struct{} // closed and replaced whenever the fields above change
+	// clock is when the navigation that takes frames began, showed its document and loaded (early.go).
+	clock *loadClock
 
 	refs    map[refKey]int // node to ref number, for one document
 	nodes   map[int]node
@@ -320,6 +322,7 @@ func (p *Page) onLifecycle(e cdp.Event) {
 	case "load":
 		p.loaded[ev.LoaderID] = true
 		p.releaseSecretLocked(ev.LoaderID)
+		p.clock.mark(markLoaded)
 	default:
 		return
 	}
@@ -331,6 +334,7 @@ func (p *Page) onStarted(e cdp.Event) {
 		p.mu.Lock()
 		p.starts++
 		p.loading = true
+		p.clock.mark(markStarted)
 		p.signal()
 		p.mu.Unlock()
 	}
@@ -371,6 +375,7 @@ func (p *Page) onNavigated(e cdp.Event) {
 		return
 	}
 	p.mu.Lock()
+	p.clock.mark(markCommitted)
 	p.frame = ev.Frame.ID
 	p.docOrigin = originOf(ev.Frame.URL)
 	p.refEpoch++
@@ -573,6 +578,15 @@ func gone(ref string, n node, err error) error {
 
 // center is the middle of the first quad with an area.
 func center(quads [][]float64) (x, y float64, ok bool) {
+	q := areaQuad(quads)
+	if q == nil {
+		return 0, 0, false
+	}
+	return (q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4, true
+}
+
+// areaQuad is the first quad with an area of a pixel at least, nil for none.
+func areaQuad(quads [][]float64) []float64 {
 	for _, q := range quads {
 		if len(q) != 8 {
 			continue
@@ -588,9 +602,9 @@ func center(quads [][]float64) (x, y float64, ok bool) {
 		if area/2 < 1 {
 			continue
 		}
-		return (q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4, true
+		return q
 	}
-	return 0, 0, false
+	return nil
 }
 
 // selectAll selects what an element holds, so that typed text replaces it.

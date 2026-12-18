@@ -61,6 +61,7 @@ describe('a replay chosen for a workflow', () => {
   it('says which steps a workflow can take and what they need', () => {
     expect(pickable(signIn[0])).toEqual({ ok: true, why: '', needsValue: false, fields: 1, password: [false] });
     expect(pickable(rs(9, 'browser_select', 'ref=e1 values=••••(2)', { elements: [{ ref: 'e1', locator: field }] })).why).toBe('it chose several options: a workflow takes one');
+    expect(pickable(rs(12, 'browser_click', 'ref=e1 x=•••• y=••••', { elements: [{ ref: 'e1', locator: field }] })).why).toBe('it acted at a point in its element: a workflow acts on the middle');
     expect(pickable(rs(10, 'browser_dialog', 'accept=true text=••••')).needsValue).toBe(true);
     expect(pickable(rs(11, 'browser_dialog', 'accept=false')).needsValue).toBe(false);
     expect(pickable(signIn[1]).needsValue).toBe(true);

@@ -95,6 +95,7 @@ var operable = set(
 	"button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton",
 	"menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "treeitem", "summary",
 	"iframe", // its ref names the frame for a snapshot of it alone
+	"canvas", // a map or a chart is acted on at a point in it
 )
 
 // Chrome's own role names, where ARIA has a better known one.

@@ -107,7 +107,7 @@ func TestSetupWindows(t *testing.T) {
 	w := newWorld(t)
 	win := w.target("windows")
 	r := w.c.Setup(context.Background(), win, secret1, true, false)
-	if !r.OK || r.OldKeyID != "" || r.Check == nil || r.Check.Tools != 12 {
+	if !r.OK || r.OldKeyID != "" || r.Check == nil || r.Check.Tools != 12 || r.Check.Skill != connect.StateOurs {
 		t.Fatalf("setup: %v %+v\n%s", r.OK, r.Check, steps(r))
 	}
 	file := filepath.Join(w.data, "clients", "claude-code.key")
@@ -254,12 +254,31 @@ func TestSkillOfTheUserStays(t *testing.T) {
 	skill := filepath.Join(w.fake.HomeDir, ".claude", "skills", "durablebrowsers", "SKILL.md")
 	w.fake.Files[skill] = []byte("mine")
 	r := w.c.Setup(context.Background(), w.target("windows"), secret1, true, false)
-	if !r.OK || string(w.fake.Files[skill]) != "mine" {
-		t.Fatalf("%s", steps(r))
+	if !r.OK || string(w.fake.Files[skill]) != "mine" || r.Check.Skill != connect.StateOther {
+		t.Fatalf("%+v\n%s", r.Check, steps(r))
 	}
 	w.c.Remove(context.Background(), w.target("windows"))
 	if string(w.fake.Files[skill]) != "mine" {
 		t.Error("remove deleted a skill that is not ours")
+	}
+}
+
+// A check says whether the skill is there beside the line, so that a line set up without it is named.
+func TestCheckSaysWhetherTheSkillIsThere(t *testing.T) {
+	w := newWorld(t)
+	if c := w.c.Check(context.Background(), w.target("windows")); c.Skill != "" {
+		t.Errorf("no line: %+v", c)
+	}
+	r := w.c.Setup(context.Background(), w.target("windows"), secret1, false, false)
+	if !r.OK || r.Check.Skill != connect.StateNone {
+		t.Fatalf("a setup without the skill: %+v\n%s", r.Check, steps(r))
+	}
+	if c := w.c.Check(context.Background(), w.target("windows")); !c.OK || c.Skill != connect.StateNone {
+		t.Errorf("the line without the skill: %+v", c)
+	}
+	r = w.c.Setup(context.Background(), w.target("windows"), secret2, true, false)
+	if c := w.c.Check(context.Background(), w.target("windows")); !r.OK || !c.OK || c.Skill != connect.StateOurs {
+		t.Errorf("the line with the skill: %+v\n%s", c, steps(r))
 	}
 }
 

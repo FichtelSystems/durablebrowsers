@@ -70,8 +70,81 @@ func TestClickCoveredNamesWhatIsInTheWay(t *testing.T) {
 		t.Errorf("again: %v", err)
 	}
 	b.Blocker = 0
-	if _, _, err := p.Click(ctx, "e2"); err == nil || !strings.Contains(err.Error(), "covered by another element") {
+	if _, _, err := p.Click(ctx, "e2"); err == nil || !strings.Contains(err.Error(), "covered by <div>, which has no ref") {
 		t.Errorf("without a name: %v", err)
+	}
+}
+
+// A hidden input under its own control is clicked through that control, and the answer says so.
+func TestClickThroughOwnControl(t *testing.T) {
+	shortWait(t)
+	ctx, b, p := fakePage(t, cdptest.NoFrame, func(b *cdptest.Browser) {
+		b.Ready[cdptest.NodeButton] = []string{"covered!"}
+		b.Blocker = cdptest.NodeBanner
+		b.OwnControl = cdptest.NodeBanner
+	})
+	snap(t, ctx, p, SnapshotOptions{})
+	desc, _, err := p.Click(ctx, "e2")
+	if want := `button "Go" through dialog "Cookies" [ref=e4], which covers it`; err != nil || desc != want {
+		t.Fatalf("got %q, %v\nwant %s", desc, err, want)
+	}
+	if got := tab(t, b).Mouse; len(got) != 3 {
+		t.Errorf("mouse %q", got)
+	}
+	if desc, err := p.Hover(ctx, "e2"); err != nil || !strings.Contains(desc, "through dialog") {
+		t.Errorf("hover: %q, %v", desc, err)
+	}
+}
+
+// A click or a hover at a point acts there, inside the element's box, and a point outside it is refused.
+func TestClickAtAPoint(t *testing.T) {
+	ctx, b, p := fakePage(t, cdptest.NoFrame)
+	snap(t, ctx, p, SnapshotOptions{})
+	// The fake's button is the box 120,0 to 128,8.
+	if _, _, err := p.ClickWith(ctx, "e2", ClickOptions{At: &Point{X: 6, Y: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := tab(t, b).Points, []string{"mouseMoved 126,2", "mousePressed 126,2", "mouseReleased 126,2"}; !slices.Equal(got, want) {
+		t.Errorf("points %q, want %q", got, want)
+	}
+	if _, err := p.HoverAt(ctx, "e2", &Point{X: 1, Y: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tab(t, b).Points; got[len(got)-1] != "mouseMoved 121,7" {
+		t.Errorf("hover at %q", got[len(got)-1])
+	}
+	for _, at := range []Point{{X: 8, Y: 0}, {X: 0, Y: 9}, {X: -1, Y: 1}} {
+		_, _, err := p.ClickWith(ctx, "e2", ClickOptions{At: &at})
+		if err == nil || !strings.Contains(err.Error(), `is outside e2 (button "Go"), whose box is 8 x 8 px`) {
+			t.Errorf("%v: %v", at, err)
+		}
+	}
+}
+
+// A wheel turns at a point of an element with its modifiers, and the answer says whether the page took it.
+func TestWheel(t *testing.T) {
+	ctx, b, p := fakePage(t, cdptest.NoFrame)
+	snap(t, ctx, p, SnapshotOptions{})
+	b.Edit("T0", func(tb *cdptest.Tab) { tb.WheelTaken = true })
+	desc, took, err := p.Wheel(ctx, WheelOptions{Ref: "e2", At: &Point{X: 2, Y: 3}, DeltaY: -120, Modifiers: []string{"Control"}})
+	if err != nil || desc != `button "Go"` || took != "the page took it" {
+		t.Fatalf("%q %q %v", desc, took, err)
+	}
+	tb := tab(t, b)
+	if got := tb.Points[len(tb.Points)-1]; got != "mouseWheel 122,3" {
+		t.Errorf("at %s", got)
+	}
+	if got := tb.Mouse[len(tb.Mouse)-1]; got != "mouseWheel  0 2" {
+		t.Errorf("wheel %q, want Control held", got)
+	}
+	b.Edit("T0", func(tb *cdptest.Tab) { tb.WheelTaken = false })
+	if _, took, err := p.Wheel(ctx, WheelOptions{DeltaY: 100}); err != nil || took != "the page let the browser scroll or zoom" {
+		t.Errorf("the view: %q %v", took, err)
+	}
+	for _, o := range []WheelOptions{{Ref: "e2"}, {At: &Point{}, DeltaY: 1}, {DeltaY: 1, Modifiers: []string{"Hyper"}}} {
+		if _, _, err := p.Wheel(ctx, o); err == nil {
+			t.Errorf("%+v was taken", o)
+		}
 	}
 }
 
@@ -280,7 +353,7 @@ func TestDragHasOneDeadline(t *testing.T) {
 	})
 	snap(t, ctx, p, SnapshotOptions{})
 	start := time.Now()
-	if _, _, _, err := p.Drag(ctx, "e1", "e2"); err == nil {
+	if _, err := p.Drag(ctx, DragOptions{From: "e1", To: "e2"}); err == nil {
 		t.Fatal("a drag of moving elements")
 	}
 	if d := time.Since(start); d > actWait+500*time.Millisecond {
@@ -358,17 +431,57 @@ func TestDrag(t *testing.T) {
 	for _, html := range []bool{false, true} {
 		ctx, b, p := fakePage(t, cdptest.NoFrame, func(b *cdptest.Browser) { b.HTMLDrag = html })
 		snap(t, ctx, p, SnapshotOptions{})
-		from, to, _, err := p.Drag(ctx, "e1", "e2")
-		if err != nil || from != `textbox "Search"` || to != `button "Go"` {
-			t.Fatalf("drag: %q %q %v", from, to, err)
+		if html {
+			b.Edit("T0", func(tb *cdptest.Tab) { tb.Dropped = "drop" })
+		}
+		d, err := p.Drag(ctx, DragOptions{From: "e1", To: "e2", Steps: 2})
+		if err != nil || d.From != `textbox "Search"` || d.To != `button "Go"` {
+			t.Fatalf("drag: %+v %v", d, err)
 		}
 		got := strings.Join(tab(t, b).Mouse, ", ")
 		want := "mouseMoved left 0 0, mousePressed left 1 0, mouseMoved left 0 0, mouseMoved left 0 0, mouseMoved left 0 0, mouseReleased left 1 0"
+		took := "no drop event and no element changed"
 		if html {
 			want = "mouseMoved left 0 0, mousePressed left 1 0, mouseMoved left 0 0, mouseMoved left 0 0, mouseMoved left 0 0, drag dragEnter, drag dragOver, drag drop, mouseReleased left 1 0"
+			took = "the page took the drop"
 		}
 		if got != want {
 			t.Errorf("html drag %v:\n%s\nwant\n%s", html, got, want)
+		}
+		if d.Took != took {
+			t.Errorf("html drag %v: took %q, want %q", html, d.Took, took)
+		}
+	}
+}
+
+// A drag goes its way in steps, ends at a point in its target or after an offset, and says whether the page took it.
+func TestDragInSteps(t *testing.T) {
+	ctx, b, p := fakePage(t, cdptest.NoFrame)
+	snap(t, ctx, p, SnapshotOptions{})
+	b.Edit("T0", func(tb *cdptest.Tab) { tb.Dropped = "changed" })
+	// From the middle of the field (114,4) to 1,1 in the button's box (121,1), in four steps.
+	d, err := p.Drag(ctx, DragOptions{From: "e1", To: "e2", At: &Point{X: 1, Y: 1}, Steps: 4})
+	if err != nil || d.Took != "the page's elements changed" {
+		t.Fatalf("%+v %v", d, err)
+	}
+	want := []string{"mouseMoved 114,4", "mousePressed 114,4", "mouseMoved 120,10", "mouseMoved 115.75,3.25", "mouseMoved 117.5,2.5", "mouseMoved 119.25,1.75", "mouseMoved 121,1", "mouseReleased 121,1"}
+	if got := tab(t, b).Points; !slices.Equal(got, want) {
+		t.Errorf("points\n%q\nwant\n%q", got, want)
+	}
+	before := len(tab(t, b).Points)
+	if d, err = p.Drag(ctx, DragOptions{From: "e1", By: &Point{X: 30, Y: 20}, Steps: 1}); err != nil || d.To != "" {
+		t.Fatalf("by an offset: %+v %v", d, err)
+	}
+	if got := tab(t, b).Points[before:]; got[len(got)-1] != "mouseReleased 144,24" {
+		t.Errorf("by an offset: %q", got)
+	}
+	for _, o := range []DragOptions{
+		{From: "e1"}, {From: "e1", To: "e2", By: &Point{}}, {From: "e1", By: &Point{}, At: &Point{}},
+		{From: "e1", To: "e2", Steps: MaxDragSteps + 1}, {From: "e1", To: "e2", Pause: MaxDragPause + 1},
+		{From: "e1", To: "e2", At: &Point{X: 9, Y: 1}}, {From: "e1", By: &Point{X: -500}},
+	} {
+		if _, err := p.Drag(ctx, o); err == nil {
+			t.Errorf("%+v was taken", o)
 		}
 	}
 }

@@ -128,31 +128,19 @@ func (p *Page) boxOf(ctx context.Context, n node) (x, y, w, h, cx, cy float64, o
 	if err != nil {
 		return
 	}
-	cx, cy, ok = center(q)
+	b, ok := boxIn(q)
 	if !ok {
 		return
 	}
-	var first []float64
-	for _, c := range q {
-		if len(c) == 8 {
-			first = c
-			break
-		}
-	}
-	if first == nil {
-		return 0, 0, 0, 0, 0, 0, false
-	}
-	minX, maxX := math.Min(math.Min(first[0], first[2]), math.Min(first[4], first[6])), math.Max(math.Max(first[0], first[2]), math.Max(first[4], first[6]))
-	minY, maxY := math.Min(math.Min(first[1], first[3]), math.Min(first[5], first[7])), math.Max(math.Max(first[1], first[3]), math.Max(first[5], first[7]))
 	dx, dy, err := p.settledOffset(ctx, n.fr)
 	if err != nil {
 		return 0, 0, 0, 0, 0, 0, false
 	}
-	return minX + dx, minY + dy, maxX - minX, maxY - minY, cx + dx, cy + dy, true
+	return b.x + dx, b.y + dy, b.w, b.h, b.cx + dx, b.cy + dy, true
 }
 
-// announce tells the watchers of the session's tabs where a step acts, when a call named its tool and there are watchers. It reads the element's box, which changes nothing in the page, and never waits for a watcher.
-func (a *act) announce(ctx context.Context, ref string, n node) {
+// announce tells the watchers of the session's tabs where a step acts (the middle, or a point in the box), when a call named its tool and there are watchers. It reads the element's box, which changes nothing in the page, and never waits for a watcher.
+func (a *act) announce(ctx context.Context, ref string, n node, pt *Point) {
 	if a.silent {
 		return
 	}
@@ -170,6 +158,9 @@ func (a *act) announce(ctx context.Context, ref string, n node) {
 	x, y, w, h, cx, cy, ok := p.boxOf(actx, n)
 	if !ok {
 		return
+	}
+	if pt != nil {
+		cx, cy = x+pt.X, y+pt.Y
 	}
 	v := p.Viewport()
 	box, ok := Fractions(x, y, w, h, v)

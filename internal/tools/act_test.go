@@ -29,7 +29,13 @@ func TestActionTools(t *testing.T) {
 		{"browser_hover", `{"ref": "e3"}`, `hovered link "Next page"`},
 		{"browser_scroll", `{"direction": "down"}`, "scrolled down: the page is at 720 of 1100 px"},
 		{"browser_scroll", `{"ref": "e2"}`, `scrolled button "Go" into view`},
-		{"browser_drag", `{"from": "e1", "to": "e2"}`, `dragged textbox "Search" onto button "Go"`},
+		{"browser_drag", `{"from": "e1", "to": "e2"}`, `dragged textbox "Search" onto button "Go": no drop event and no element changed`},
+		{"browser_click", `{"ref": "e2", "x": 6, "y": 2}`, `clicked button "Go" at 6, 2`},
+		{"browser_hover", `{"ref": "e2", "x": 1, "y": 1}`, `hovered button "Go" at 1, 1`},
+		{"browser_scroll", `{"ref": "e2", "x": 2, "y": 3, "deltaY": -120, "modifiers": ["Control"]}`, `turned the wheel by 0, -120 over button "Go" at 2, 3 with Control: the page let the browser scroll or zoom`},
+		{"browser_scroll", `{"deltaX": 50}`, `turned the wheel by 50, 0: the page let the browser scroll or zoom`},
+		{"browser_drag", `{"from": "e1", "to": "e2", "x": 1, "y": 1, "steps": 3, "pause": 20}`, `dragged textbox "Search" onto button "Go" at 1, 1:`},
+		{"browser_drag", `{"from": "e1", "dy": 20}`, `dragged textbox "Search" by 0, 20:`},
 	} {
 		res := g.call(tc.tool, tc.args)
 		head, _, _ := strings.Cut(res.Text, "\n")
@@ -57,6 +63,19 @@ func TestActionTools(t *testing.T) {
 	}
 	if res := g.call("browser_press", `{"key": "Hyper+x"}`); !res.IsError {
 		t.Errorf("an unknown chord: %+v", res)
+	}
+	for _, tc := range []struct{ tool, args, want string }{
+		{"browser_click", `{"ref": "e2", "x": 6}`, "give x and y together"},
+		{"browser_click", `{"ref": "e2", "x": 60, "y": 2}`, "is outside e2"},
+		{"browser_scroll", `{"direction": "down", "deltaY": 100}`, "not both"},
+		{"browser_scroll", `{"ref": "e2", "x": 1, "y": 1}`, "go with deltaX or deltaY"},
+		{"browser_drag", `{"from": "e1"}`, "give to (a ref), or dx and dy"},
+		{"browser_drag", `{"from": "e1", "to": "e2", "dx": 5}`, "not both"},
+		{"browser_drag", `{"from": "e1", "to": "e2", "steps": 51}`, "steps is 1 to 50"},
+	} {
+		if res := g.call(tc.tool, tc.args); !res.IsError || !strings.Contains(res.Text, tc.want) {
+			t.Errorf("%s %s: %+v, want %q", tc.tool, tc.args, res, tc.want)
+		}
 	}
 }
 

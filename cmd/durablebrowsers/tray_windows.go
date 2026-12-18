@@ -27,7 +27,6 @@ var (
 	procAppendMenuW            = user32.NewProc("AppendMenuW")
 	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
-	procGetCursorPos           = user32.NewProc("GetCursorPos")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
 	procGetConsoleProcessList  = kernel32.NewProc("GetConsoleProcessList")
 	procFreeConsole            = kernel32.NewProc("FreeConsole")
