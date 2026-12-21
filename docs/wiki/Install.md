@@ -36,6 +36,11 @@ and its daemon are put back and a message box says "durablebrowsers was NOT upgr
 reason (see `daemon.log` in the data folder); run the setup again after you have read it. The
 setup upgrades the daemon on the default data folder and port.
 
+`durablebrowsers-setup-X.Y.Z.exe /S` does the same silently, for a script or an app launcher: it
+opens no window and shows no message box. It ends with exit code 0 when it installed or upgraded,
+else 1 and the reason on standard error. `durablebrowsersw.exe` started without arguments opens
+the window as the Start menu entry does.
+
 From a terminal, or from the release's zip (`durablebrowsers.exe`, `durablebrowsersw.exe` and
 `install.cmd`, which runs exactly this), run the downloaded `durablebrowsers.exe` once, from the
 folder it is in:

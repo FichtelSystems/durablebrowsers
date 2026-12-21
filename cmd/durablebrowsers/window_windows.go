@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"os"
 	"runtime"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"github.com/wailsapp/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -43,6 +45,7 @@ const (
 	wmActivate      = 0x0006
 	wmGetMinMaxInfo = 0x0024
 	wmDpiChanged    = 0x02E0
+	wmSettingChange = 0x001A
 
 	wsOverlappedWindow = 0x00CF0000
 	cwUseDefault       = 0x80000000
@@ -185,6 +188,7 @@ type win struct {
 	step     string // what the window is doing with WebView2, for a failure's message
 	log      *os.File
 	soft     map[string]bool
+	drawn    float64 // the rasterization scale WebView2 was given last
 
 	// The handlers the WebView holds: kept here, so that nothing collects them.
 	starting, newWindow *comHandler
@@ -411,6 +415,7 @@ func (w *win) embed(profile string) (err error) {
 	}
 	w.ready = true
 	w.scale()
+	w.zoom()
 	w.resize()
 
 	w.step = stepSettings
@@ -471,15 +476,55 @@ func (w *win) loop() {
 	}
 }
 
+// textScalePercent is the Windows text size (Settings > Accessibility > Text size), 100 when unset.
+func textScalePercent() uint32 {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `SOFTWARE\Microsoft\Accessibility`, registry.QUERY_VALUE)
+	if err != nil {
+		return 100
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("TextScaleFactor")
+	if err != nil {
+		return 100
+	}
+	return uint32(v)
+}
+
 // scale tells WebView2 the scale of the screen the window is on: the binding keeps the WebView in
 // pixels and does not follow the screen itself.
 func (w *win) scale() {
-	if !w.ready || procGetDpiForWindow.Find() != nil {
+	if !w.ready {
 		return
 	}
-	dpi, _, _ := procGetDpiForWindow.Call(w.hwnd)
-	if c3 := w.chromium.GetController().GetICoreWebView2Controller3(); c3 != nil && dpi > 0 {
-		_ = c3.PutRasterizationScale(float64(dpi) / 96)
+	var dpi uintptr
+	if procGetDpiForWindow.Find() == nil {
+		dpi, _, _ = procGetDpiForWindow.Call(w.hwnd)
+	}
+	text := textScalePercent()
+	s := rasterScale(uint32(dpi), text)
+	c3 := w.chromium.GetController().GetICoreWebView2Controller3()
+	if c3 == nil {
+		return
+	}
+	if s == w.drawn {
+		return
+	}
+	// put_RasterizationScale takes the double itself; the binding's PutRasterizationScale passes its
+	// address, which WebView2 reads as a scale near 0: the page drawn tiny, and zoom with no effect.
+	if hr, _, _ := c3.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c3)), uintptr(math.Float64bits(s))); int32(hr) < 0 {
+		w.softFailure(stepScale, syscall.Errno(hr))
+		return
+	}
+	w.drawn = s
+	w.logf("the page is drawn at scale %.2f (%d DPI, text size %d %%)", s, dpi, text)
+}
+
+// zoom gives the page the zoom it had when the window closed last.
+func (w *win) zoom() {
+	if z := keptZoom(w.cfg.placement.Zoom); z != 0 {
+		if err := w.chromium.GetController().PutZoomFactor(z); err != nil {
+			w.softFailure(stepScale, err)
+		}
 	}
 }
 
@@ -491,7 +536,13 @@ func (w *win) keep() {
 	}
 	n := wp.normalPos
 	maximized := wp.showCmd == swShowMaximized || (wp.flags&wpfRestoreToMax != 0)
-	w.last = placement{Left: n.Left, Top: n.Top, Right: n.Right, Bottom: n.Bottom, Maximized: maximized}
+	zoom := w.last.Zoom
+	if w.ready {
+		if z, err := w.chromium.GetController().GetZoomFactor(); err == nil {
+			zoom = keptZoom(z)
+		}
+	}
+	w.last = placement{Left: n.Left, Top: n.Top, Right: n.Right, Bottom: n.Bottom, Maximized: maximized, Zoom: zoom}
 }
 
 func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
@@ -527,6 +578,9 @@ func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		procSetWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 		w.scale()
 		return 0
+	case wmSettingChange:
+		// The text size changed, among other settings.
+		w.scale()
 	case wmSignInAgain:
 		w.signInAgain()
 		return 0

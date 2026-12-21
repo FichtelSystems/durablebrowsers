@@ -174,3 +174,21 @@ func TestSetupNamesAFailedUpgrade(t *testing.T) {
 		t.Fatal("the old install changed")
 	}
 }
+
+func TestSilentSetupInstallsAndOpensNothing(t *testing.T) {
+	system, in, _, _ := fakeSystem(t)
+	if err := setup(payloadFS(), system, noUpgrade, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(in.Launcher()); string(b) != "launcher" {
+		t.Fatalf("launcher: %q", b)
+	}
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{{nil, false}, {[]string{"/S"}, true}, {[]string{"/s"}, true}, {[]string{"--silent"}, true}, {[]string{"/SILENT"}, false}} {
+		if got := silent(c.args); got != c.want {
+			t.Errorf("%q: %v", c.args, got)
+		}
+	}
+}

@@ -100,7 +100,10 @@ durablebrowsers window
 
 opens the page in a window of its own, signed in, and starts the daemon when none runs. It first opens
 centred on the screen under the mouse, at most of its size; after that size and place are remembered,
-unless that place is off every screen or too small for its screen's scale. A second `window` on the same data folder brings the first forward. Where
+unless that place is off every screen or too small for its screen's scale. The page follows the Windows
+scaling of the screen it is on and the Windows text size (Settings > Accessibility > Text size).
+Ctrl+Plus, Ctrl+Minus and Ctrl+0 zoom it (Ctrl and the mouse wheel too), and the window opens at that
+zoom next time. A second `window` on the same data folder brings the first forward. Where
 WebView2 is missing it says "WebView2 is not installed: the page opens in the program that opens
 http addresses instead." and opens your default browser. `durablebrowsers open` always does that
 (`open --print` prints the address, whose one-time ticket works once, within a minute). The page has

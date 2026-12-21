@@ -47,6 +47,31 @@ type placement struct {
 	Right     int32 `json:"right"`
 	Bottom    int32 `json:"bottom"`
 	Maximized bool  `json:"maximized"`
+	// Zoom is the page's zoom (Ctrl+Plus, Ctrl+Minus, Ctrl+0); 0 is 100 %.
+	Zoom float64 `json:"zoom,omitempty"`
+}
+
+// WebView2 takes zoom factors from 0.25 to 5.
+const minZoom, maxZoom = 0.25, 5.0
+
+// keptZoom is z when WebView2 takes it, else 0: a hand-edited file must not start the window unreadable.
+func keptZoom(z float64) float64 {
+	if z >= minZoom && z <= maxZoom && z != 1 {
+		return z
+	}
+	return 0
+}
+
+// rasterScale is what WebView2 draws the page at: the screen's DPI and the Windows text size (percent,
+// Settings > Accessibility > Text size), as Windows scales every other app.
+func rasterScale(dpi, textPercent uint32) float64 {
+	if dpi == 0 {
+		dpi = 96
+	}
+	if textPercent < 100 || textPercent > 225 {
+		textPercent = 100
+	}
+	return float64(dpi) / 96 * float64(textPercent) / 100
 }
 
 // valid is the floor of every screen: the minimum at 96 DPI. fitPlacement holds a place to its screen's scale.
@@ -103,7 +128,7 @@ func fitPlacement(kept placement, screens []screen, home screen) placement {
 		}
 	}
 	p := home.centred()
-	p.Maximized = kept.Maximized
+	p.Maximized, p.Zoom = kept.Maximized, kept.Zoom
 	return p
 }
 
@@ -113,8 +138,12 @@ func loadPlacement(data string) placement {
 		return placement{}
 	}
 	var p placement
-	if json.Unmarshal(raw, &p) != nil || !p.valid() {
+	if json.Unmarshal(raw, &p) != nil {
 		return placement{}
+	}
+	p.Zoom = keptZoom(p.Zoom)
+	if !p.valid() {
+		return placement{Zoom: p.Zoom}
 	}
 	return p
 }
@@ -124,6 +153,7 @@ func savePlacement(data string, p placement) error {
 	if !p.valid() {
 		return nil
 	}
+	p.Zoom = keptZoom(p.Zoom)
 	raw, _ := json.MarshalIndent(p, "", "  ")
 	tmp := filepath.Join(data, windowFile+".tmp")
 	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
@@ -267,6 +297,7 @@ const (
 	stepController  = "controller" // the WebView on the window's handle
 	stepStart       = "start"
 	stepResize      = "resize"
+	stepScale       = "scale"
 	stepFocus       = "focus"
 	stepSettings    = "settings"
 	stepHandlers    = "handlers"

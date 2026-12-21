@@ -432,6 +432,61 @@ func TestPlacementFile(t *testing.T) {
 	}
 }
 
+func TestZoomIsKept(t *testing.T) {
+	dir := t.TempDir()
+	zoomed := placement{Right: 800, Bottom: 600, Zoom: 1.25}
+	if err := savePlacement(dir, zoomed); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadPlacement(dir); got != zoomed {
+		t.Errorf("got %+v", got)
+	}
+	// A place that is no longer valid keeps its zoom; the window opens centred at it.
+	os.WriteFile(filepath.Join(dir, windowFile), []byte(`{"right": 10, "bottom": 10, "zoom": 1.5}`), 0o600)
+	if got := loadPlacement(dir); got != (placement{Zoom: 1.5}) {
+		t.Errorf("an invalid place: %+v", got)
+	}
+	home := screen{Right: 1920, Bottom: 1040, DPI: 96}
+	if got := fitPlacement(placement{Zoom: 1.5}, []screen{home}, home); got.Zoom != 1.5 || !got.valid() {
+		t.Errorf("centred: %+v", got)
+	}
+	for _, bad := range []string{"0.01", "9", "-1", "1"} {
+		os.WriteFile(filepath.Join(dir, windowFile), []byte(`{"right": 800, "bottom": 600, "zoom": `+bad+`}`), 0o600)
+		if got := loadPlacement(dir); got.Zoom != 0 {
+			t.Errorf("zoom %s: %+v", bad, got)
+		}
+	}
+}
+
+func TestRasterScaleFollowsWindows(t *testing.T) {
+	for _, c := range []struct {
+		dpi, text uint32
+		want      float64
+	}{
+		{96, 100, 1}, {120, 100, 1.25}, {144, 100, 1.5}, {96, 150, 1.5}, {144, 200, 3},
+		{0, 0, 1}, {96, 50, 1}, {96, 300, 1},
+	} {
+		if got := rasterScale(c.dpi, c.text); got != c.want {
+			t.Errorf("%d DPI, text %d %%: %v, want %v", c.dpi, c.text, got, c.want)
+		}
+	}
+}
+
+// The binding's PutRasterizationScale passes the scale's address where WebView2 takes the value: the
+// page came out tiny and did not zoom.
+func TestTheWindowSetsItsScaleByValue(t *testing.T) {
+	src, err := os.ReadFile("window_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`\.PutRasterizationScale\(`).Match(src) {
+		t.Error("window_windows.go calls the binding's PutRasterizationScale")
+	}
+	if !strings.Contains(string(src), "math.Float64bits(s)") {
+		t.Error("window_windows.go no longer passes the scale as its bits")
+	}
+}
+
 func TestSameOrigin(t *testing.T) {
 	const o = "http://127.0.0.1:4331"
 	for address, want := range map[string]bool{

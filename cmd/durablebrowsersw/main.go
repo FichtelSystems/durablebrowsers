@@ -29,12 +29,21 @@ func main() {
 	winui.Started()
 	self, err := os.Executable()
 	if err == nil {
-		err = launch(filepath.Join(filepath.Dir(self), target), os.Args[1:], launchWait)
+		err = launch(filepath.Join(filepath.Dir(self), target), launchArgs(os.Args[1:]), launchWait)
 	}
 	if err != nil {
 		winui.Error(err.Error())
 		os.Exit(1)
 	}
+}
+
+// launchArgs are args, or for none what the Start menu entry runs: an app launcher's "Open" or a
+// double-click starts this one without arguments.
+func launchArgs(args []string) []string {
+	if len(args) == 0 {
+		return []string{"window", "--with-tray"}
+	}
+	return args
 }
 
 func launch(exe string, args []string, wait time.Duration) error {

@@ -51,6 +51,7 @@ internal=(
   CLAUDE.md
   docs/plan.md
   .gitlab-ci.yml
+  .fsal.json
   .gitlab
   .claude
   .scratch

@@ -123,3 +123,12 @@ func TestHeadBufferKeepsTheStart(t *testing.T) {
 		t.Fatalf("%q", b.String())
 	}
 }
+
+func TestNoArgumentsOpenTheWindow(t *testing.T) {
+	if got := strings.Join(launchArgs(nil), " "); got != "window --with-tray" {
+		t.Errorf("none: %q", got)
+	}
+	if got := strings.Join(launchArgs([]string{"tray"}), " "); got != "tray" {
+		t.Errorf("tray: %q", got)
+	}
+}

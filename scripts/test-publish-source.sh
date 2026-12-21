@@ -11,7 +11,7 @@ cd "$tmp"
 git init -q .
 mkdir -p scripts docs .claude cmd
 cp "$here/publish-source.sh" scripts/publish-source.sh
-for f in AGENTS.md CLAUDE.md docs/plan.md .gitlab-ci.yml .claude/settings.json scripts/wiki.sh scripts/test-wiki.sh scripts/release-gitlab.sh; do
+for f in .fsal.json AGENTS.md CLAUDE.md docs/plan.md .gitlab-ci.yml .claude/settings.json scripts/wiki.sh scripts/test-wiki.sh scripts/release-gitlab.sh; do
   echo "internal" >"$f"
 done
 echo "dist/" >.gitignore
@@ -35,7 +35,7 @@ if pub 1.2.3 --bogus >/dev/null; then fail "an unknown flag was accepted"; fi
 out=$(pub 1.2.3) || fail "a clean tree was refused: $out"
 echo "$out" | grep -q "dist/1.2.3/source" || fail "it did not say where the tree is: $out"
 src=dist/1.2.3/source
-for f in AGENTS.md CLAUDE.md docs/plan.md .gitlab-ci.yml .claude scripts/wiki.sh scripts/test-wiki.sh scripts/release-gitlab.sh; do
+for f in .fsal.json AGENTS.md CLAUDE.md docs/plan.md .gitlab-ci.yml .claude scripts/wiki.sh scripts/test-wiki.sh scripts/release-gitlab.sh; do
   [ ! -e "$src/$f" ] || fail "$f is in the export"
 done
 for f in README.md cmd/main.go docs/notes.md scripts/publish-source.sh; do

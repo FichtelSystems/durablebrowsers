@@ -1,6 +1,7 @@
 // Command durablebrowsers-setup is the one-file setup: it carries durablebrowsers.exe and its launcher
 // durablebrowsersw.exe, installs them for the user as `durablebrowsers install` does (no administrator
-// rights), and opens the window.
+// rights), and opens the window. With /S it opens nothing and shows no message box: a failure is its
+// exit code and a line on standard error, for an app launcher that installs it.
 package main
 
 import (
@@ -24,10 +25,29 @@ var payload embed.FS
 
 func main() {
 	winui.Started()
-	if err := setup(payload, winapp.System, upgradeInstalled, startApp); err != nil {
-		winui.Error(err.Error())
+	start := startApp
+	quiet := silent(os.Args[1:])
+	if quiet {
+		start = nil
+	}
+	if err := setup(payload, winapp.System, upgradeInstalled, start); err != nil {
+		if quiet {
+			fmt.Fprintln(os.Stderr, "durablebrowsers setup:", err)
+		} else {
+			winui.Error(err.Error())
+		}
 		os.Exit(1)
 	}
+}
+
+// silent is /S, as NSIS setups take it (and --silent).
+func silent(args []string) bool {
+	for _, a := range args {
+		if strings.EqualFold(a, "/S") || strings.EqualFold(a, "--silent") {
+			return true
+		}
+	}
+	return false
 }
 
 func setup(files fs.FS, system func() (*winapp.Installer, error), upgrade func(newExe, installed string) (string, error), start func(exe string, args ...string) error) error {
@@ -66,6 +86,9 @@ func setup(files fs.FS, system func() (*winapp.Installer, error), upgrade func(n
 		}
 	} else if err := in.Install(newExe); err != nil {
 		return fmt.Errorf("durablebrowsers was not installed (%w): nothing was started; run this setup again", err)
+	}
+	if start == nil {
+		return nil
 	}
 	target, _, _ := in.Entries()
 	if err := start(target, "window", "--with-tray"); err != nil {
