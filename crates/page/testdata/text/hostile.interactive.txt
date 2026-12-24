@@ -1,0 +1,4 @@
+- main
+  - heading "A page that lies" [level=1]
+  - button "Pay" [ref=e1]
+  - button "Free" [ref=e2]

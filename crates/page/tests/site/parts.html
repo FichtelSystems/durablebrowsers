@@ -1,0 +1,28 @@
+<!doctype html><title>Parts</title>
+<main>
+<p id="out" role="status">-</p>
+<my-button id="own">Slotted words</my-button>
+<shut-button id="shut"><span>Shut words</span></shut-button>
+<div style="height: 1800px"></div>
+<iframe title="Tall" width="600" height="2400" style="border: 10px solid; padding: 5px"></iframe>
+</main>
+<script>
+const out = (s) => (document.getElementById('out').textContent = s)
+const make = (name, mode) =>
+  customElements.define(
+    name,
+    class extends HTMLElement {
+      constructor() {
+        super()
+        const root = this.attachShadow({ mode })
+        root.innerHTML = '<style>button { padding: 20px }</style><button><slot></slot></button>'
+        root.querySelector('button').onclick = () => out('clicked ' + name)
+      }
+    },
+  )
+make('my-button', 'open')
+make('shut-button', 'closed')
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+document.querySelector('iframe').src = `${location.protocol}//${other}:${location.port}/tall`
+addEventListener('message', (e) => out(e.data))
+</script>

@@ -1,0 +1,20 @@
+- main
+  - heading "Drag, hover and scroll" [level=1]
+  - region "To do"
+    - button "Card" [ref=e1]
+  - button "Done" [ref=e2]
+  - status: Nothing dragged.
+  - button "Help" [ref=e3]
+  - region "Log" [ref=e4]
+    - paragraph: Line 1
+    - paragraph: Line 2
+    - paragraph: Line 3
+    - paragraph: Line 4
+    - paragraph: Line 5
+    - paragraph: Line 6
+    - paragraph: Line 7
+    - paragraph: Line 8
+    - paragraph: Line 9
+    - paragraph: Line 10
+    - paragraph: Line 11
+    - paragraph: Line 12

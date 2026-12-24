@@ -1,0 +1,6 @@
+- main
+  - heading "Contact us" [level=2]
+  - form
+    - text: Message
+    - textbox "Message" [ref=e1]
+    - button "Send" [ref=e2]

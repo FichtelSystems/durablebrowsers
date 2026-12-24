@@ -1,0 +1,5 @@
+- main
+  - heading "Shop" [level=1]
+  - button "Buy" [ref=e1]
+- dialog "Cookies"
+  - button "Accept" [ref=e2]

@@ -1,0 +1,4 @@
+- main
+  - heading "Keys" [level=1]
+  - textbox "Type here" [ref=e1]
+  - button "Click me" [ref=e2]

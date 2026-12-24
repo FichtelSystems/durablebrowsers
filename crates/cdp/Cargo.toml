@@ -1,0 +1,26 @@
+[package]
+name = "cdp"
+description = "The DevTools Protocol's envelope: calls, events in order per session, over a pipe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The fake browser the other crates test against.
+fake = []
+
+[dependencies]
+futures.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+cdp = { path = ".", features = ["fake"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+- main
+  - heading "Signed out" [level=1]
+  - form
+    - text: Name
+    - textbox "Name" [ref=e1]
+    - button "Sign in" [ref=e2]
+  - button "Middle" [ref=e3]

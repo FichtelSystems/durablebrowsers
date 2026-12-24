@@ -1,0 +1,13 @@
+[Unit]
+Description=durablebrowsers: browsers for coding agents
+
+[Service]
+ExecStart=/usr/bin/durablebrowsers serve
+# The daemon ends its browsers itself, so that they write their logins.
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

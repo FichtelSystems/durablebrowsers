@@ -1,0 +1,8 @@
+- main
+  - heading "Kettle shop" [level=1]
+  - link "Text" [ref=e1]
+  - link "Name" [ref=e2]
+  - link "Title" [ref=e3]
+  - link "Alert" [ref=e4]
+  - link "Hidden" [ref=e5]
+  - link "Link" [ref=e6]

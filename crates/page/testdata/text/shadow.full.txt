@@ -1,0 +1,4 @@
+- main
+  - heading "A button in a closed shadow root" [level=1]
+  - button "Inside" [ref=e1]
+  - status: Not clicked.

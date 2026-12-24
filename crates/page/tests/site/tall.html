@@ -1,0 +1,9 @@
+<!doctype html><title>Tall</title>
+<div style="height: 1900px">A frame that is taller than the view</div>
+<button id="inner">Inner</button>
+<input id="field" aria-label="Inner field">
+<input id="secret" type="password" aria-label="Inner secret">
+<script>
+document.getElementById('inner').onclick = () => parent.postMessage('clicked inner', '*')
+document.getElementById('field').oninput = (e) => parent.postMessage('typed ' + e.target.value, '*')
+</script>

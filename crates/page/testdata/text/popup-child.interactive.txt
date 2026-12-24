@@ -1,0 +1,3 @@
+- main
+  - heading "I am the pop-up" [level=1]
+  - button "Close this window" [ref=e1]

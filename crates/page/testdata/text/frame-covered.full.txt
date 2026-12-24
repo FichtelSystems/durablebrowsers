@@ -1,0 +1,11 @@
+- main
+  - heading "A frame of another site under a notice" [level=1]
+  - iframe "Contact form" [ref=e1]
+    - main
+      - heading "Contact us" [level=2]
+      - form
+        - text: Message
+        - textbox "Message" [ref=e2]
+        - button "Send" [ref=e3]
+- dialog "Notice"
+- button "Hide notice" [ref=e4]

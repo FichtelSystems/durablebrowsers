@@ -1,107 +1,148 @@
 # durablebrowsers
 
-**Browsers for your agents, kept alive and in view.**
+Real Chrome browsers for coding agents. Any MCP client asks for a browser and gets one that outlives the
+conversation, keeps its logins, sleeps when idle and repairs itself. You only watch: a window shows every open
+browser live and what each agent did.
 
-Any session asks for a browser and gets one: Claude Code, a softpipe worker, any MCP
-client, any app over HTTP. The browser outlives the session that asked. Its logins are
-kept, it sleeps when nobody uses it and wakes on the next call, and you watch every one
-of them live in one window and take the mouse when a page needs you.
+![Live: every open browser, the most used the largest](docs/pictures/live-light.jpg)
 
-It is a browser host for development agents and other programs: browsers that outlive the
-session, logins kept per profile, a browser per project folder, the owner watching live in a
-window, and an HTTP API for apps. It runs on your own machine, for one user.
+- **It is the agent's.** Nothing waits for you: no approvals, no menus, nothing to set up. What fails is
+  repaired, and what cannot be is answered with the call that helps next.
+- **It outlives everything.** The conversation, the terminal, a crash of the browser, an update of
+  durablebrowsers: the next call finds the same pages with the same logins.
+- **It costs little.** Sessions share browsers, idle ones sleep, and pages are read as short text instead of
+  pictures.
+- **It is yours.** Everything stays on your computer. The daemon listens on loopback only, and no page can
+  reach it.
 
 ## Install
 
-Download the latest release from
-[github.com/FichtelSystems/durablebrowsers/releases/latest](https://github.com/FichtelSystems/durablebrowsers/releases/latest).
-It is for Windows, one user, no administrator rights, and you need Google Chrome.
+**Windows**: download the setup from the [latest release](https://github.com/FichtelSystems/durablebrowsers/releases/latest)
+and run it. It needs no administrator. Chrome has to be installed. The setup is not signed, so SmartScreen asks:
+More info, Run anyway. A newer version is installed by its setup, over the old one, also while agents work.
 
-- `durablebrowsers-setup-X.Y.Z.exe` installs the app and opens its window. The files are not
-  signed yet, so Windows SmartScreen says "Windows protected your PC": choose **More info**,
-  then **Run anyway**.
-- Or the zip: unzip it and run `install.cmd`.
-- A Linux daemon is attached too (`durablebrowsers-X.Y.Z-linux-amd64`): `durablebrowsers install`
-  there copies it to `~/.local/bin` and runs it as a systemd user unit.
+**Linux**: install the `.deb` of the release, which has the window too, or unpack `durablebrowsers` from the
+tarball into a folder of your `PATH`. The daemon starts with the first call; to have it run from the login on,
+`systemctl --user enable --now durablebrowsers`.
 
-Agents on other machines reach the daemon over TLS with a key when it is started with
-`serve --listen IP:PORT` (the wiki's "Other machines").
-
-`SHA256SUMS` lists the checksum of each file (`certutil -hashfile <file> SHA256`).
-
-## Connect Claude Code
-
-After the setup, or from the downloaded `durablebrowsers.exe` (run `durablebrowsers install`
-once), open a new terminal so that the PATH holds the program:
+Then connect your agent:
 
 ```bash
-durablebrowsers start                            # the daemon, now (later it starts at each logon)
-durablebrowsers key create --name claude --key-file ~/.durablebrowsers.key   # the key goes to the file, not the screen
-claude mcp add --scope user durablebrowsers --env DURABLEBROWSERS_KEY_FILE=<that file> -- durablebrowsers mcp --client claude-code
-durablebrowsers doctor                           # the browser, the data folder, the port, /mcp
-durablebrowsers window                           # the page, signed in; starts the daemon if none runs
+durablebrowsers connect all        # Claude Code, here and in every WSL distribution
 ```
 
-`key create` needs a running daemon (`no daemon runs on the data folder ...` means it was not
-started yet). It needs `--name` (what the key is for); `--client` is the label of the client that
-will use it. With `--key-file` it writes the key to that new file (owner only; an existing file is
-refused before a key is made) and prints the lines to paste, with that file named and no key in
-them; without it, it prints the key once. The `claude mcp add --scope user` line puts the stdio
-bridge into every Claude Code: it sends each folder as its project (so each folder gets its own
-browser) and starts the daemon when none runs. A client that cannot run a program uses the HTTP
-line `key create` prints after it, on the path `/mcp/c/<label>` (for example
-`http://127.0.0.1:4330/mcp/c/claude-code`) with `--header "Durable-Project: $PWD"`.
+Any other MCP client starts `durablebrowsers mcp` (stdio), or speaks HTTP to `http://127.0.0.1:4330/mcp` with a
+key from `durablebrowsers key create NAME`:
 
-The client's first `browser_navigate` opens a browser; name a profile to keep its logins:
-`browser_open {"profile": "gitlab"}`. The [wiki](docs/wiki/Home.md) says the rest: profiles and
-logins, keys, limits, updating, privacy, and what to do when something goes wrong.
+```json
+{ "mcpServers": { "durablebrowsers": {
+    "command": "durablebrowsers", "args": ["mcp", "--client", "my-agent"],
+    "env": { "DURABLEBROWSERS_KEY_FILE": "/home/me/.durablebrowsers/clients/my-agent.key" } } } }
+```
 
-## Build from source
+The key file does not have to exist: the first call makes it. A client over HTTP has only its key and opens no files
+of this computer (uploads by path, `save`, `file:` addresses); one that needs them starts `durablebrowsers mcp`.
 
-You need Go 1.27 (the version in `go.mod`), Node 26, Google Chrome and `bash` (Git Bash on
-Windows).
+## What an agent gets
+
+| | |
+|---|---|
+| Read | `browser_navigate`, `snapshot`, `read`, `find`, `screenshot`, `pdf`, `transcript` |
+| Act | `browser_click`, `type`, `press`, `fill`, `fill_secret`, `select`, `hover`, `scroll`, `drag`, `upload`, `dialog`, `wait`, `batch` |
+| Look under the page | `browser_evaluate`, `console`, `network`, `cookies`, `state` |
+| Look at a design | `browser_viewport`, `render`, `animation`, `watch` |
+| Browsers | `browser_open`, `close`, `tabs`, `downloads`, `profiles` |
+
+A page is read as text, a line an element, with a ref on what can be operated:
+
+```
+s_k3f9a2 · Sign in · https://shop.example/login
+main
+  heading "Sign in" [level=1]
+  textbox "Email" [ref=e3]
+  textbox "Password" [ref=e4]
+  button "Sign in" [ref=e5]
+```
+
+An action answers with what changed. Every conversation has a browser of its own, sub-agents open more beside
+it, and a profile (`browser_open {"profile": "shop"}`) keeps logins for as long as you like.
+
+## Logins it may use and never read
+
+Store a password once, and an agent fills it into the login fields of its sites by its name:
 
 ```bash
-cd web && npm ci && npm run build && cd ..     # the page, embedded into the binary
-go build -o bin/durablebrowsers.exe ./cmd/durablebrowsers
-go build -ldflags -H=windowsgui -o bin/durablebrowsersw.exe ./cmd/durablebrowsersw   # the launcher, no console (Windows)
-bin/durablebrowsers serve                      # the daemon on 127.0.0.1:4330, data in ~/.durablebrowsers
-bin/durablebrowsers open                       # the page, signed in
-bin/durablebrowsers stop                       # stop it; sessions with a profile sleep and wake later
+durablebrowsers secret set shop --site shop.example          # asks for the value, which is not shown
+durablebrowsers secret set shop-user --site shop.example --text   # a user name, for a text field
+durablebrowsers secret set shop --code                       # the seed of its one-time codes
+durablebrowsers secret ls
+durablebrowsers secret rm shop
 ```
 
-Use `--data DIR --port N` for a daemon of your own beside the installed one. Without the page
-built, the binary serves a placeholder. `bash scripts/release.sh X.Y.Z` builds the release files
-into `dist/X.Y.Z/`.
+A value is never an argument; without a terminal it is the first line of standard input. A site of your own
+computer needs its port (`localhost:5173`). What an agent gets to read has `••••` in its place. Once a secret was
+filled, that browser and its profile run no `browser_evaluate` and give no cookie values or state away; one that
+ran a script takes no secret.
 
-## Example: an app with ten browsers
+## The window
 
-[`examples/fanout`](examples/fanout) is a small Go program that does what an app does with an app
-key: it makes a workspace, opens ten sessions, drives them at once over REST (navigate, snapshot,
-read), drives one of them through the CDP door with raw DevTools Protocol on the WebSocket, reads
-the event stream (`GET /api/v1/events`) and deletes the workspace. The door needs an app key with
-`cdp`, which only the owner grants. Playwright's `chromium.connectOverCDP(url, {headers})` works
-the same way over that socket; the example speaks the protocol itself to stay free of it.
+**Live** shows every open browser as it is now, those of all projects together and the most used the largest,
+with the call that runs in it. How large they are is yours to set, and a click shows one over the others.
+**History** has every session with its steps and a picture before and after each. Neither can do anything to a
+browser.
+
+## Settings
+
+Everything works without any. `config.toml` in `~/.durablebrowsers` has a few lines, each with its default in a
+comment: how many browsers run at once, how much memory and disk they get, how long an idle one stays awake,
+hosts that no page may open, the port. It is read again as soon as it is saved.
+
+## When something does not work
 
 ```bash
-durablebrowsers app-key create --name fanout      # prints the key once
-durablebrowsers key cdp k_... on                  # the owner grants the door
-DURABLEBROWSERS_KEY=dbk_... go run ./examples/fanout --url http://127.0.0.1:4330
+durablebrowsers doctor --fix       # tries everything an agent needs, and repairs what it can
+durablebrowsers status             # what runs
+durablebrowsers stats              # which tools failed, and how
 ```
 
-`TestRealFanout` runs it on real Chrome against a daemon of its own (`bash scripts/check.sh real`).
+## How it is built
 
-## Tests
+`durablebrowsers` is one program: the daemon that holds the browsers, the bridge an MCP client starts, and the
+command line. The window is a second one, `durablebrowsers-app`. The daemon speaks the DevTools Protocol with
+Chrome over a pipe and never opens a debugging port, which would hand every login to every program on the
+computer. `docs/view.md` is what the daemon tells the window.
 
 ```bash
-bash scripts/check.sh        # format, go vet (Windows and Linux), go test on a fake browser
-bash scripts/check.sh web    # also the page: checks, unit tests, build
-bash scripts/check.sh real   # also the tests that start a real, headless Chrome
-cd web && npm run dev:mock   # the page on fixtures, no daemon needed
+cargo build --release -p daemon                    # target/release/durablebrowsers
+cargo test                                         # on a browser that is played
+DURABLEBROWSERS_REAL_CHROME=1 cargo test           # and on a real Chrome
 ```
 
-[`web/API.md`](web/API.md) is the API the page is built against.
+The page of the window is built with the company's own UI library, which is not public yet; the program and its
+command line do not need it.
+
+### What it stands on
+
+Each dependency has a reason to be here:
+
+| | |
+|---|---|
+| `tokio`, `futures` | hundreds of things that wait at the same time |
+| `axum`, `hyper`, `hyper-util`, `http-body-util` | HTTP and WebSockets, both sides |
+| `serde`, `serde_json`, `toml` | the messages and the settings file |
+| `rusqlite` with SQLite inside | sessions and the History |
+| `sha2`, `hmac`, `getrandom` | keys that are kept as hashes, and the proof that a daemon is yours |
+| `aes-gcm`, `sha1`, `zeroize` | stored secrets: their seal outside Windows, one-time codes, memory that is wiped |
+| `clap` | the command line |
+| `rpassword` | a secret typed into the terminal without being shown, on Windows and Linux |
+| `aho-corasick` | hundreds of spellings of a secret found in one pass over what a page writes |
+| `tracing`, `tracing-subscriber` | the log |
+| `parking_lot`, `thiserror`, `anyhow` | locks that do not poison, errors |
+| `base64`, `image`, `url` | pictures, addresses |
+| `windows-sys`, `libc` | pipes, process trees and Windows' own seal, which the standard library does not have |
+| `tauri` | the window, with its plugins for one instance, for its size and place, and for signed updates |
+| `semver`, `windows-registry` | versions compared, and the installer's entries in Windows |
 
 ## License
 
-[MIT](LICENSE), Copyright (c) 2026 FichtelSystems.
+MIT

@@ -1,31 +1,48 @@
-import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
-// `npm run dev` runs the page against a daemon; `npm run dev:mock` needs none.
-const daemon = process.env.DURABLEBROWSERS_URL ?? 'http://127.0.0.1:4330';
+// What @fichtelsystems/ui needs: with Vite's own targets the CSS minifier rewrites light-dark().
+const targets = ['chrome123', 'edge123', 'firefox129', 'safari17.5'];
 
-// https://vite.dev
+// Marks of the library whose licence does not allow them in this program.
+const marksLeftOut = ['tauri'];
+
+function leaveMarksOut(): Plugin {
+  return {
+    name: 'leave-marks-out',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/shared[\\/]icon[\\/]brands\.data\.ts$/.test(id.split('?')[0]!)) return null;
+      let left = code;
+      for (const mark of marksLeftOut) {
+        const without = left.replace(new RegExp(`^  ${mark}: \\{\\r?\\n[^]*?^  \\},\\r?\\n`, 'm'), '');
+        if (without === left) this.error(`the library's marks no longer hold ${mark}: take it off marksLeftOut`);
+        left = without;
+      }
+      return { code: left, map: null };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [leaveMarksOut(), svelte()],
+  // The library ships source, which the pre-bundler cannot read.
+  optimizeDeps: { exclude: ['@fichtelsystems/ui'] },
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
+  server: { host: 'localhost', port: 5178, strictPort: true },
   build: {
-    // Two pages: the app, and the embedded picture of a view link (/embed/s_…), which the daemon serves
-    // with a policy of its own.
-    rollupOptions: {
-      input: {
-        main: fileURLToPath(new URL('index.html', import.meta.url)),
-        embed: fileURLToPath(new URL('embed.html', import.meta.url)),
-      },
-    },
-  },
-  server: {
-    proxy: {
-      // The Host stays the dev server's: the daemon's guard takes any name of this machine.
-      '/api': { target: daemon, ws: true, changeOrigin: false },
-      '/mcp': { target: daemon, changeOrigin: false },
-    },
+    target: targets,
+    cssTarget: targets,
+    outDir: 'dist',
+    emptyOutDir: true,
+    // The window allows no script inside the page.
+    modulePreload: { polyfill: false },
   },
   test: {
+    environment: 'jsdom',
     include: ['src/**/*.test.ts'],
+    server: { deps: { inline: ['@fichtelsystems/ui'] } },
+    setupFiles: ['src/test-setup.ts'],
   },
 });

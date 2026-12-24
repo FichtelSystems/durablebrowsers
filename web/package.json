@@ -1,24 +1,25 @@
 {
   "name": "durablebrowsers-web",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:mock": "vite --mode mock",
-    "build": "vite build && node scripts/sync-dist.mjs",
-    "build:mock": "vite build --mode mock --outDir dist-mock",
-    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tsconfig/svelte": "^5.0.9",
-    "@types/node": "^26.6.11",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
-    "typescript": "^6.0.3",
-    "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/node": "26.6.12",
+    "jsdom": "31.3.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@fichtelsystems/ui": "0.16.0"
   }
 }

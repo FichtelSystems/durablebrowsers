@@ -1,0 +1,4 @@
+- main
+  - heading "A button that slides in" [level=1]
+  - button "Catch me" [ref=e1]
+  - status: Not caught.

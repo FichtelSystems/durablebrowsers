@@ -1,0 +1,45 @@
+<!doctype html><title>Ready</title>
+<style>
+header { position: sticky; top: 0; height: 120px; background: #ccd; z-index: 2; }
+footer { position: fixed; bottom: 0; left: 0; right: 0; height: 200px; background: #dcc; z-index: 2; }
+#box { height: 300px; overflow: auto; border: 1px solid; position: relative; }
+#bar { position: sticky; top: 0; height: 60px; background: #cdc; z-index: 1; }
+#half { position: relative; width: 300px; height: 40px; }
+#half button { width: 300px; height: 40px; }
+#half div { position: absolute; left: 60px; top: 0; width: 200px; height: 40px; background: #eec; }
+#narrow { width: 260px; line-height: 40px; }
+#gone { display: none; }
+#toggle { display: none; }
+</style>
+<header id="top">A header that stays</header>
+<main>
+<p id="out" role="status">-</p>
+<div id="box"><div id="bar">A bar in the box</div><div style="height: 900px"></div><button id="deep">Deep</button><div style="height: 900px"></div></div>
+<div id="half"><button id="under">Half covered</button><div>A note</div></div>
+<p id="narrow">Some words before it and <a id="wrapped" href="#there">a link that takes two lines</a> of them</p>
+<label id="lab">Hidden box <input type="checkbox" id="toggle"></label>
+<form id="form"><label>Mail <input id="mail" type="email" required></label> <button type="button" id="next" disabled>Next</button></form>
+<button type="button" id="never" disabled>Never</button>
+<div id="list"></div>
+<button id="passes" style="pointer-events: none">Passes</button>
+<div id="far" style="height: 1500px"></div>
+<button id="low">Low</button>
+<div style="height: 500px"></div>
+</main>
+<footer>A footer that stays</footer>
+<script>
+const out = (s) => (document.getElementById('out').textContent = s)
+for (const id of ['deep', 'under', 'next', 'low']) document.getElementById(id).onclick = () => out('clicked ' + id)
+document.getElementById('wrapped').onclick = () => out('clicked wrapped')
+document.getElementById('toggle').onchange = (e) => out('toggled ' + e.target.checked)
+document.getElementById('mail').oninput = () => setTimeout(() => (document.getElementById('next').disabled = false), 700)
+// A framework that draws its list anew: every button in it is another one a moment later.
+const draw = () => {
+  const b = document.createElement('button')
+  b.textContent = 'Row one'
+  b.id = 'row'
+  b.onclick = () => out('clicked row')
+  document.getElementById('list').replaceChildren(b)
+}
+draw()
+</script>

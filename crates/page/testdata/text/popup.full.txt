@@ -1,0 +1,4 @@
+- main
+  - heading "Pop-ups" [level=1]
+  - button "Open pop-up" [ref=e1]
+  - link "Open in a new tab" [ref=e2]

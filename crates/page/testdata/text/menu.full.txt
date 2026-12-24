@@ -1,0 +1,3 @@
+- main
+  - heading "Menu" [level=1]
+  - button "Options" [collapsed] [ref=e1]

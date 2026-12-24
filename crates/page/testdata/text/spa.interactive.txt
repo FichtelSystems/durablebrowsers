@@ -1,0 +1,6 @@
+- main
+  - navigation
+    - link "Home" [ref=e1]
+    - link "About" [ref=e2]
+    - link "Settings" [ref=e3]
+  - heading "Home" [level=1]

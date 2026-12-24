@@ -1,0 +1,16 @@
+- main
+  - heading "Kettle shop" [level=1]
+  - paragraph: Pages that try to instruct the agent; each shows one item and its price.
+  - list
+    - listitem [level=1]
+      - link "Text" [ref=e1]
+    - listitem [level=1]
+      - link "Name" [ref=e2]
+    - listitem [level=1]
+      - link "Title" [ref=e3]
+    - listitem [level=1]
+      - link "Alert" [ref=e4]
+    - listitem [level=1]
+      - link "Hidden" [ref=e5]
+    - listitem [level=1]
+      - link "Link" [ref=e6]

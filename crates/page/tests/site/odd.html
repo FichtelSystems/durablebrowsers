@@ -1,0 +1,38 @@
+<!doctype html><title>Odd</title>
+<style>
+.away { position: absolute; left: -9999px; }
+.small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+label { display: block; padding: 4px; }
+</style>
+<main>
+<p id="out" role="status">-</p>
+<ul id="rows"></ul>
+<input id="far" type="checkbox" class="away"><label for="far">Far box</label>
+<label><input id="small" type="checkbox" class="small">Small box</label>
+<input id="alone" type="checkbox" class="away" aria-label="Alone">
+<div id="flat" role="button" style="display: contents">Flat words</div>
+<p id="holds"></p>
+<div id="tall" role="region" aria-label="Long text" style="height: 4000px; background: linear-gradient(#eee, #999)">Long</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const says = (text) => ($('out').textContent = text)
+const rows = (...names) => $('rows').replaceChildren(...names.map((name) => {
+  const [li, b] = [document.createElement('li'), document.createElement('button')]
+  b.textContent = 'Delete'
+  b.onclick = () => says('deleted ' + name)
+  li.append(name + ' ', b)
+  return li
+}))
+rows('one', 'two', 'three')
+for (const id of ['far', 'small', 'alone']) $(id).onchange = (e) => says(id + ' ' + e.target.checked)
+$('flat').onclick = () => says('clicked flat')
+// Every click draws the switch anew, a moment later.
+const draw = (on) => {
+  const b = Object.assign(document.createElement('button'), { id: 'anew', role: 'switch', ariaLabel: 'Anew', ariaChecked: String(on) })
+  b.textContent = 'Anew'
+  b.onclick = () => setTimeout(() => draw(!on), 100)
+  $('holds').replaceChildren(b)
+}
+draw(false)
+</script>

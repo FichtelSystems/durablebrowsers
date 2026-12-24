@@ -1,0 +1,15 @@
+<!doctype html><title>Captions</title>
+<main>
+<h1>A clip with captions</h1>
+<video id="clip" controls width="320" height="180" aria-label="Talk" src="/captions/talk.wav">
+<track kind="captions" srclang="en" label="English" src="/captions/en.vtt" default>
+<track kind="captions" srclang="de" label="Deutsch" src="/captions/de.vtt">
+</video>
+<p id="said" role="status">Nothing said.</p>
+</main>
+<script>
+document.querySelector("track").addEventListener("cuechange", (e) => {
+  const cue = e.target.track.activeCues[0];
+  if (cue) document.getElementById("said").textContent = "Said: " + cue.text;
+});
+</script>

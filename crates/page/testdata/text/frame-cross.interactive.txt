@@ -1,0 +1,8 @@
+- main
+  - heading "Page with a frame of another site" [level=1]
+  - iframe "Contact form" [ref=e1]
+    - main
+      - heading "Contact us" [level=2]
+      - form
+        - textbox "Message" [ref=e2]
+        - button "Send" [ref=e3]

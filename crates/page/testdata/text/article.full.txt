@@ -1,0 +1,47 @@
+- banner
+  - paragraph: The Fixture Gazette
+  - navigation "Sections"
+    - list
+      - listitem [level=1]
+        - link "Front page" [ref=e1]
+      - listitem [level=1]
+        - link "Archive" [ref=e2]
+      - listitem [level=1]
+        - link "Subscribe" [ref=e3]
+- article
+  - heading "Why builds are slow" [level=1]
+  - paragraph
+    - text: A build is slow when it does the same work twice. Read
+    - link "the first item" [ref=e4]
+    - text: for the long version; the short one follows.
+  - heading "What to measure" [level=2]
+  - list
+    - listitem [level=1]: wall time
+    - listitem [level=1]
+      - text: cache hits
+      - list
+        - listitem [level=2]: local
+        - listitem [level=2]: remote
+  - list
+    - listitem [level=1]: measure
+    - listitem [level=1]: change one thing
+  - table
+    - rowgroup
+      - row
+        - columnheader "Step"
+        - columnheader "Seconds"
+    - row
+      - cell "compile"
+      - cell "41"
+    - row
+      - cell "test"
+      - cell "112"
+  - heading "Try it" [level=2]
+  - text: go build ./... go test -race ./...
+  - paragraph: Pass -count=1 to skip the test cache.
+- complementary
+  - heading "Advertisement" [level=2]
+  - paragraph: Buy a faster disk today.
+- contentinfo
+  - paragraph: Copyright the Fixture Gazette
+  - link "Contact" [ref=e5]

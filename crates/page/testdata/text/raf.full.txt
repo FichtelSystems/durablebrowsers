@@ -1,0 +1,4 @@
+- main
+  - heading "Motion that a script draws" [level=1]
+  - button "Start" [ref=e1]
+  - image "Box"

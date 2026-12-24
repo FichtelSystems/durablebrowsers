@@ -1,0 +1,22 @@
+<!doctype html><title>Broken</title>
+<main>
+<h1>Orders</h1>
+<p id="orders" role="status">Loading orders…</p>
+<button id="reload">Reload orders</button>
+</main>
+<script>
+const load = async () => {
+  const answer = await fetch("/broken/data");
+  if (!answer.ok) throw new Error("orders: the server answered " + answer.status);
+};
+const show = () => load().catch((e) => {
+  document.getElementById("orders").textContent = "Orders could not be loaded.";
+  console.error(e.message);
+});
+show();
+</script>
+<script>
+// Fails while the page loads, so the button is never wired.
+document.getElementById("toolbar").hidden = false;
+document.getElementById("reload").onclick = show;
+</script>

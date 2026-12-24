@@ -1,0 +1,36 @@
+<!doctype html><title>Drags</title>
+<style>
+#track { position: relative; width: 300px; height: 20px; background: #ddd; }
+#knob { position: absolute; left: 0; width: 20px; height: 20px; background: #44c; touch-action: none; }
+#card { width: 100px; padding: 1em; background: #ffd; }
+#bin { width: 200px; height: 100px; border: 2px dashed; }
+</style>
+<main>
+<p id="out" role="status">-</p>
+<label>Volume <input id="volume" type="range" min="0" max="100" value="20" style="width: 300px"></label>
+<div id="track"><div id="knob" role="slider" tabindex="0" aria-valuenow="0" aria-label="Knob"></div></div>
+<div id="card" draggable="true">Card</div>
+<div id="still">Nothing takes this</div>
+<div style="height: 2000px"></div>
+<div id="bin" role="button">Bin</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+let down = false
+addEventListener('mousedown', () => (down = true), true)
+addEventListener('mouseup', () => (down = false), true)
+addEventListener('keydown', (e) => (window.keys = (window.keys || 0) + 1))
+addEventListener('keyup', (e) => (window.keys -= 1))
+let from = null
+$('knob').onpointerdown = (e) => { from = e.clientX - $('knob').offsetLeft; $('knob').setPointerCapture(e.pointerId) }
+$('knob').onpointermove = (e) => {
+  if (from === null) return
+  const x = Math.min(Math.max(e.clientX - from, 0), 280)
+  $('knob').style.left = x + 'px'
+  $('knob').setAttribute('aria-valuenow', Math.round(x / 2.8))
+}
+$('knob').onpointerup = () => (from = null)
+$('card').ondragstart = (e) => e.dataTransfer.setData('text/plain', 'card')
+$('bin').ondragover = (e) => e.preventDefault()
+$('bin').ondrop = (e) => { e.preventDefault(); $('out').textContent = 'dropped ' + e.dataTransfer.getData('text/plain') }
+</script>

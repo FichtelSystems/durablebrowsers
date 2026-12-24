@@ -1,0 +1,13 @@
+- banner
+  - navigation "Sections"
+    - link "Front page" [ref=e1]
+    - link "Archive" [ref=e2]
+    - link "Subscribe" [ref=e3]
+- heading "Why builds are slow" [level=1]
+- link "the first item" [ref=e4]
+- heading "What to measure" [level=2]
+- heading "Try it" [level=2]
+- complementary
+  - heading "Advertisement" [level=2]
+- contentinfo
+  - link "Contact" [ref=e5]

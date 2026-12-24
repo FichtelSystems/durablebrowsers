@@ -1,0 +1,5 @@
+- main
+  - heading "Dialogs" [level=1]
+  - button "Open dialog" [ref=e1]
+  - button "Show alert" [ref=e2]
+  - button "Ask to confirm" [ref=e3]

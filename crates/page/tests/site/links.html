@@ -1,0 +1,22 @@
+<!doctype html><title>Links</title>
+<main>
+<p id="out" role="status">-</p>
+<a id="report" href="/download/report.csv">Report</a>
+<a id="device" href="/download/device">Device</a>
+<button id="opens">Choose a file</button>
+<button id="asks">Ask</button>
+<button id="hangs">Hang</button>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+// The input is made only now, as many upload buttons do.
+$('opens').onclick = () => {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.onchange = async () => ($('out').textContent = input.files[0].name + ': ' + (await input.files[0].text()))
+  input.click()
+}
+$('asks').onmousedown = () => ($('out').textContent = String(confirm('Sure?')))
+$('asks').onmouseup = () => ($('out').textContent += ' up')
+$('hangs').onclick = () => { const end = Date.now() + 3000; while (Date.now() < end); }
+</script>

@@ -1,0 +1,20 @@
+<!doctype html><title>Leaves</title>
+<main>
+<label>Code <input id="code" maxlength="6"></label>
+<label>Country <select id="country"><option value="">-</option><option value="de">Germany</option></select></label>
+<label><input id="agree" type="checkbox"> Agree</label>
+<label>Day <input id="day" type="date"></label>
+<label>Name <input id="name"></label>
+<button id="opens">Opens</button>
+<button id="moves">Moves</button>
+<button id="greets">Greets</button>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const leave = () => (location = '/links')
+$('code').oninput = (e) => e.target.value.length === 6 && leave()
+$('country').onchange = $('agree').onchange = $('day').onchange = leave
+$('opens').onclick = () => open('/leaves')
+$('moves').onclick = () => { open('/links'); close() }
+$('greets').onclick = () => open('/greets')
+</script>

@@ -1,0 +1,19 @@
+- main
+  - heading "Order" [level=1]
+  - form
+    - textbox "Name" [ref=e1]
+    - textbox "Email" [ref=e2]
+    - textbox "Message" [ref=e3]
+    - checkbox "Subscribe" [ref=e4]
+    - combobox "Country" [collapsed] [ref=e5]: Choose
+      - option "Choose" [selected] [ref=e6]
+      - option "Germany" [ref=e7]
+      - option "France" [ref=e8]
+      - option "Italy" [ref=e9]
+    - listbox "Colours" [ref=e10]
+      - option "Red" [ref=e11]
+      - option "Green" [ref=e12]
+      - option "Blue" [ref=e13]
+    - textbox "Arrival" [ref=e14] (date, filled as 2026-12-31): tt.mm.jjjj
+    - textbox "Coupon" [disabled] [ref=e15]
+    - button "Send" [ref=e16]

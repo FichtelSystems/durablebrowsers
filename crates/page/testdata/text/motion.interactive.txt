@@ -1,0 +1,3 @@
+- main
+  - heading "A menu that opens with an animation" [level=1]
+  - button "Open menu" [collapsed] [ref=e1]

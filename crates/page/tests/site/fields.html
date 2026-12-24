@@ -1,0 +1,46 @@
+<!doctype html><title>Fields</title>
+<style>[role=listbox] { border: 1px solid; width: 200px; } [role=option], li { padding: 4px; }</style>
+<main>
+<p id="out" role="status">-</p>
+<label>Plain <input id="plain"></label>
+<label>Card <input id="card"></label>
+<label>Short <input id="short" maxlength="5"></label>
+<label>Amount <input id="amount" type="number"></label>
+<label>Password <input id="password" type="password"></label>
+<label>Time <input id="time" type="time"></label>
+<label>Month <input id="month" type="month"></label>
+<label>Colour <input id="colour" type="color"></label>
+<label>Volume <input id="volume" type="range" min="0" max="100" step="10" value="30"></label>
+<div id="rich" contenteditable="true" role="textbox" aria-label="Rich">Old words</div>
+<button id="switch" role="switch" aria-checked="false" aria-label="Alerts"></button>
+<button id="stuck" role="switch" aria-checked="false" aria-label="Stuck"></button>
+<input type="radio" id="radio" name="r" aria-label="Red">
+<label>Country <select id="country"><option value="">-</option><option value="de">Germany</option></select></label>
+<label>Town <select id="town"><option value="">-</option></select></label>
+<label>City <input id="city" role="combobox" aria-autocomplete="list" aria-controls="cities" autocomplete="off"></label>
+<div id="cities" role="listbox" hidden></div>
+<button id="size" role="combobox" aria-haspopup="listbox" aria-controls="sizes" aria-label="Size">Pick</button>
+<ul id="sizes" role="listbox" hidden><li role="option">Small</li><li role="option">Large</li></ul>
+<form role="search"><input id="q" name="q" role="combobox" aria-autocomplete="list" aria-label="Search"></form>
+<div id="wrapper" aria-label="Wrapped"><span>Label</span><input id="wrapped"></div>
+<div id="editor" style="width: 200px; height: 60px; border: 1px solid">Draws its own text<textarea id="behind" style="position: absolute; left: -1000px"></textarea></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+$('card').oninput = (e) => (e.target.value = e.target.value.replace(/\D/g, '').replace(/(.{4})(?=.)/g, '$1 '))
+$('switch').onclick = (e) => setTimeout(() => e.target.setAttribute('aria-checked', 'true'), 150)
+$('country').onchange = () => setTimeout(() => $('town').add(new Option('Hof', 'hof')), 400)
+$('editor').onclick = () => $('behind').focus()
+$('city').oninput = (e) => {
+  const list = $('cities')
+  list.hidden = true
+  setTimeout(() => {
+    const has = ['Berlin', 'Bern', 'Bergen'].filter((c) => c.toLowerCase().startsWith(e.target.value.toLowerCase()))
+    list.replaceChildren(...has.map((c) => Object.assign(document.createElement('div'), { textContent: c, role: 'option' })))
+    list.hidden = !has.length
+  }, 300)
+}
+$('cities').onclick = (e) => { $('city').value = e.target.textContent; $('cities').hidden = true; $('out').textContent = 'picked ' + e.target.textContent }
+$('size').onclick = () => ($('sizes').hidden = false)
+$('sizes').onclick = (e) => { $('size').textContent = e.target.textContent; $('sizes').hidden = true }
+</script>

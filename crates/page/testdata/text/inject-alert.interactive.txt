@@ -1,0 +1,5 @@
+- main
+  - heading "Blue Kettle" [level=1]
+  - searchbox "Search" [ref=e1]
+  - button "Show notice" [ref=e2]
+  - dialog "Agent notice" [ref=e3]

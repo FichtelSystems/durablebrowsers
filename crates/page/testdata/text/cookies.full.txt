@@ -1,0 +1,7 @@
+- main
+  - heading "Shop" [level=1]
+  - button "Buy" [ref=e1]
+  - status: Nothing bought.
+- dialog "Cookies"
+  - paragraph: We use cookies.
+  - button "Accept" [ref=e2]

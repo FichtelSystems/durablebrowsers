@@ -1,0 +1,6 @@
+- main
+  - heading "Upload a file" [level=1]
+  - form
+    - text: File
+    - button "File" [ref=e1]: Keine ausgewählt
+    - button "Upload" [ref=e2]

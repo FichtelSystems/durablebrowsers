@@ -1,0 +1,50 @@
+[package]
+name = "chrome"
+description = "Finds Chrome, starts it on a pipe, ends it with its cookies written, and repairs a start that fails"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the tests start in Chrome's place.
+[[bin]]
+name = "stand-in"
+path = "stand-in/main.rs"
+test = false
+bench = false
+doc = false
+
+[dependencies]
+cdp.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+# A start that hands over exactly the handles Chrome needs, the job object, other processes' command lines.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+# The pipes as descriptors 3 and 4, and PR_SET_PDEATHSIG.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+cdp = { workspace = true, features = ["fake"] }
+fixture.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

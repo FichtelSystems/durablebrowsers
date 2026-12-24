@@ -1,0 +1,3 @@
+- main
+  - heading "Nothing here" [level=1]
+  - paragraph: The agent followed a link a page gave it.

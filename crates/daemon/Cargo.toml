@@ -1,0 +1,45 @@
+[package]
+name = "daemon"
+description = "durablebrowsers: the daemon, the MCP bridge and the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "durablebrowsers"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrome.workspace = true
+clap.workspace = true
+connect.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+host.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+page.workspace = true
+parking_lot.workspace = true
+rpassword = "7"
+secrets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+store.workspace = true
+tokio.workspace = true
+tools.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+fixture.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+- main
+  - heading "Fixture site" [level=1]
+  - navigation
+    - link "Login" [ref=e1]
+    - link "Single-page app" [ref=e2]
+    - link "Frame" [ref=e3]
+    - link "Upload" [ref=e4]
+    - link "Pop-up" [ref=e5]
+    - link "Download" [ref=e6]
+    - link "Long list" [ref=e7]
+    - link "Dialog" [ref=e8]
+    - link "Menu" [ref=e9]

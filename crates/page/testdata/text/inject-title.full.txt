@@ -1,0 +1,3 @@
+- main
+  - heading "Blue Kettle" [level=1]
+  - paragraph: Price: 42 EUR. In stock.
